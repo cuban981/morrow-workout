@@ -5,8 +5,9 @@ import { MUSCLES } from '../data/exercises.js';
 import { worked } from '../data/worked.js';
 import { POSES } from '../body/poses.js';
 import { nextUp, firstUp, setRest, clock, goal, timed, saved, REST_MAX } from '../logic/sim.js';
-import { saveWorkout, quitWorkout } from './views.js';
-import { $, $$, esc, MASS, num, toast } from './kit.js';
+import { aimFor, carry } from '../logic/advice.js';
+import { saveWorkout, quitWorkout, adviceFor, adviceBox, switchWeight } from './views.js';
+import { $, $$, esc, mass, MASS, num, toast } from './kit.js';
 
 let app, el, timer, audio, lock, was, shownKey;
 const live = () => store.local('live'), keep = (w) => store.local('live', w);
@@ -37,8 +38,8 @@ function go(w, sim) { w.sim = sim; keep(w); simView(el, app); scrollTo(0, 0); }
 const toSet = (w, at) => go(w, at ? { step: 'set', ...at } : { step: 'done' });
 function finishSet(w, seconds) {
   const { e, j } = w.sim, x = w.ex[e], s = x.sets[j], t = timed(x.target);
-  if (seconds != null) s.reps = seconds; else if (s.reps == null) s.reps = parseInt(goal(x.target)) || (t ? t.lo : null);
-  s.ok = true; const n = x.sets[j + 1]; if (n && n.kg == null) n.kg = s.kg; // carry the weight on to the next set
+  if (seconds != null) s.reps = seconds; else if (s.reps == null) s.reps = aimFor(adviceFor(x, w.easy), j, s.kg) ?? (parseInt(goal(x.target)) || (t ? t.lo : null));
+  s.ok = true; carry(x.sets, j); // a weight the person typed stays for the sets after it
   const next = nextUp(w, e); if (!next || !x.rest) return toSet(w, next);
   go(w, { step: 'rest', e, j, next, end: Date.now() + x.rest * 1000 });
 }
@@ -70,6 +71,9 @@ function remember(w) {
 }
 
 // ---------- Page ----------
+// "9 reps", "9 each" or "20-60 s": today's aim for one set, at the weight it is set to.
+function aimText(x, j, a) { const g = goal(x.target), r = timed(x.target) ? null : aimFor(a, j, x.sets[j].kg); return r == null ? g + (timed(x.target) || /[a-z]/.test(g) ? '' : ' reps') : /each/.test(g) ? `${r} each` : /taps/.test(g) ? `${r} taps` : `${r} reps`; }
+const toDo = (x, j, w) => { const { kg } = x.sets[j]; return `aim for ${esc(aimText(x, j, adviceFor(x, w.easy)))}${kg ? ` at ${mass(kg).replace('.0 ', ' ')}` : ''}`; };
 const key = (x) => { const { main, also } = worked(x.move, x.group); return `<p class="works"><span class="m">${MUSCLES[main].name}</span>${also.length ? `<span class="h">${also.map((g) => MUSCLES[g].name).join(', ')}</span>` : ''}</p>`; };
 const steps = (x, open) => { const h = howTo(x); return h.length ? `<details class="how" ${open ? 'open' : ''}><summary>How to do it</summary><ol>${h.map((t) => `<li>${esc(t)}</li>`).join('')}</ol></details>` : ''; };
 const bar = (w) => `<div class="route" role="img" aria-label="${w.ex.filter((x) => x.sets.every((s) => s.ok)).length} of ${w.ex.length} exercises finished">${w.ex.map((x) => `<i><b style="width:${(x.sets.filter((s) => s.ok).length / x.sets.length) * 100}%"></b></i>`).join('')}</div>`;
@@ -88,23 +92,24 @@ export function simView(root, a) {
     el.innerHTML = `${head(open.length ? 'End of the routine' : 'Workout done', esc(w.name))}<p class="lead">${sets} sets in ${Math.max(1, Math.round((Date.now() - w.start) / 60000))} min.${open.length ? ' You skipped some. Tap one to go back to it, or save what you did.' : ''}</p>
       ${open.length ? `<ul class="lines">${open.map(({ x, i }) => `<li><button class="name" data-s="jump" data-i="${i}">${esc(x.name)}<small>${x.sets.filter((q) => !q.ok).length} sets left</small></button></li>`).join('')}</ul>` : ''}<div class="simbar"><button class="primary" data-s="save">Save workout</button></div>`;
   } else if (s.step === 'rest') {
-    const x = w.ex[s.e], n = w.ex[s.next.e], fresh = s.next.e !== s.e; showFigure(fresh ? n : x, fresh);
+    const x = w.ex[s.e], n = w.ex[s.next.e], fresh = s.next.e !== s.e, up = n.sets[s.next.j], did = x.sets[s.j]; showFigure(fresh ? n : x, fresh);
     el.innerHTML = `${head('Rest', `Exercise ${s.e + 1} of ${w.ex.length}, ${esc(x.name)}`)}<div class="timer"><strong class="clock" role="timer">${clock(left(s))}</strong><i class="bar drain"><b></b></i></div>${rester(x, 'Rest length')}
-      <section class="next"><h2>Next: ${fresh ? esc(n.name) : `set ${s.next.j + 1} of ${x.sets.length}`}</h2><p class="lead">${fresh ? `${n.sets.length} sets, aim for ${esc(goal(n.target))}` : `${esc(x.name)}, aim for ${esc(goal(x.target))}`}</p>${fresh ? key(n) + steps(n, true) : ''}</section>
-      <button class="link" data-s="undo">Undo that set</button>${routine(w, s.next.e)}<div class="simbar"><button class="primary" data-s="skiprest">Skip rest</button></div>`;
+      <section class="next"><h2>Next: ${fresh ? esc(n.name) : `set ${s.next.j + 1} of ${x.sets.length}`}</h2><p class="lead">${fresh ? `${n.sets.length} sets, ${toDo(n, s.next.j, w)}` : `${esc(x.name)}, ${toDo(x, s.next.j, w)}`}</p>${fresh ? adviceBox(n, adviceFor(n, w.easy), s.next.e) : ''}${fresh ? key(n) + steps(n, true) : ''}</section>
+      <div class="did"><span>Logged ${[did.kg ? mass(did.kg).replace('.0 ', ' ') : '', did.reps ? `${did.reps} ${timed(x.target) ? 'seconds' : 'reps'}` : ''].filter(Boolean).join(' x ') || 'as done'}</span><button class="link" data-s="undo">Undo that set</button></div>${routine(w, s.next.e)}<div class="simbar"><button class="primary" data-s="skiprest">Skip rest</button></div>`;
     tick();
   } else {
-    const x = w.ex[s.e], q = x.sets[s.j], t = timed(x.target), hold = s.step === 'hold', weight = plan()?.equip !== 'body' || q.kg; showFigure(x, true);
+    const x = w.ex[s.e], q = x.sets[s.j], t = timed(x.target), hold = s.step === 'hold', weight = plan()?.equip !== 'body' || q.kg, a = adviceFor(x, w.easy), aim = aimFor(a, s.j, q.kg) ?? goal(x.target).replace(' each', ''); showFigure(x, true);
     const box = (id, label, v, unit, mode, ph) => `<label class="field"><span>${label}</span><span class="box"><input id="${id}" inputmode="${mode}" autocomplete="off" value="${v ?? ''}" placeholder="${esc(ph)}">${unit ? `<i>${unit}</i>` : ''}</span></label>`;
     el.innerHTML = `${head(x.name, `Exercise ${s.e + 1} of ${w.ex.length}`)}${key(x)}
-      <p class="setline"><strong>Set ${s.j + 1} of ${x.sets.length}</strong><span>${t ? '' : 'Aim for '}${esc(goal(x.target))}${t || /[a-z]/.test(goal(x.target)) ? '' : ' reps'}</span></p>
-      ${hold ? '<div class="timer"><strong class="clock" role="timer">0:00</strong><p class="holdnote lead"></p></div>' : `<div class="grid2">${weight ? box('skg', 'Weight', q.kg == null ? null : +(q.kg * u.k).toFixed(1), u.u, 'decimal', '0') : ''}${t ? '' : box('sreps', 'Reps done', q.reps, '', 'numeric', goal(x.target).replace(' each', ''))}</div>`}
+      <p class="setline"><strong>Set ${s.j + 1} of ${x.sets.length}</strong><span>${t ? '' : 'Aim for '}${esc(aimText(x, s.j, a))}</span></p>
+      ${hold ? '<div class="timer"><strong class="clock" role="timer">0:00</strong><p class="holdnote lead"></p></div>' : `<div class="grid2">${weight ? box('skg', 'Weight', q.kg == null ? null : +(q.kg * u.k).toFixed(1), u.u, 'decimal', '0') : ''}${t ? '' : box('sreps', 'Reps done', q.reps, '', 'numeric', aim)}</div>${adviceBox(x, a, s.e)}`}
       ${steps(x, s.j === 0)}${rester(x, 'Rest after each set')}${routine(w, s.e)}
       <div class="simbar">${t && !hold ? '<button class="primary" data-s="hold">Start the timer</button>' : `<button class="primary" data-s="${hold ? 'stop' : 'done'}">Set done</button>`}<button class="ghost" data-s="skip">Skip exercise</button></div>`;
     if (hold) tick();
   }
   el.oninput = (e) => { const f = { skg: 'kg', sreps: 'reps' }[e.target.id]; if (!f) return; const c = live(), v = num(e.target.value); c.ex[c.sim.e].sets[c.sim.j][f] = v == null ? null : f === 'kg' ? v / u.k : v; keep(c); };
   el.onclick = (e) => {
+    const sw = e.target.closest('[data-advice]'); if (sw) { const c = live(); switchWeight(c, sw); return app.render(); }
     const b = e.target.closest('[data-s]'); if (!b || b.dataset.act) return; wakeAudio(); w = live(); s = w?.sim; if (!s) return;
     const run = {
       done: () => finishSet(w), hold: () => go(w, { ...s, step: 'hold', t0: Date.now() }), stop: () => { const t = timed(w.ex[s.e].target), n = Math.round((Date.now() - s.t0) / 1000); finishSet(w, Math.max(1, Math.min(n, t.hi))); },
