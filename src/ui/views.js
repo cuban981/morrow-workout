@@ -6,6 +6,7 @@ import { DAYS, phase } from '../logic/plan.js';
 import { FOODS } from '../data/foods.js';
 import { foodOf, total } from '../data/dishes.js';
 import { WHEN } from './meal.js';
+import { saved } from '../logic/sim.js';
 import { sync, signIn, signUp, signOut, resetPassword, deleteAccount } from '../sync.js';
 import { $, $$, esc, mass, len, metric, MASS, LEN, num, toast, lineChart, niceDate, signed, chips, HAIRSTYLES, BEARDS, FUZZ } from './kit.js';
 
@@ -25,7 +26,7 @@ export function weekView(el, app) {
     <ol class="days">${DAYS.map((n, i) => { const s = pl.sessions.find((x) => x.day === i); return `<li class="${s ? 'on' : ''} ${i === d ? 'now' : ''} ${s && done(s.id) ? 'done' : ''}"><abbr title="${n}">${n[0]}</abbr><span>${s ? (done(s.id) ? 'Done' : s.name) : 'Rest'}</span></li>`; }).join('')}</ol>
     ${pl.sessions.map((s) => `<details class="session" ${s.day === d ? 'open' : ''}><summary><span><strong>${s.name}</strong><small>${DAYS[s.day]}, about ${s.minutes} min</small></span></summary>
       <ul class="lines">${s.items.map((x, i) => `<li><button class="name" data-act="show" data-move="${x.move}" data-g="${x.group}">${esc(x.name)}<small>${MUSCLES[x.group].name}</small></button><span class="dose">${x.sets} x ${esc(x.reps)}</span><button class="swap" data-act="swap" data-s="${s.id}" data-i="${i}" aria-label="Swap ${esc(x.name)} for another">Swap</button></li>`).join('')}</ul>
-      <div class="row"><button class="primary" data-act="start" data-s="${s.id}">Start workout</button><label class="pick">Move to<select data-day="${s.id}">${DAYS.map((n, i) => `<option value="${i}" ${i === s.day ? 'selected' : ''} ${i !== s.day && pl.sessions.some((x) => x.day === i) ? 'disabled' : ''}>${n}</option>`).join('')}</select></label></div></details>`).join('')}
+      <div class="row">${modes(s.id)}<label class="pick">Move to<select data-day="${s.id}">${DAYS.map((n, i) => `<option value="${i}" ${i === s.day ? 'selected' : ''} ${i !== s.day && pl.sessions.some((x) => x.day === i) ? 'disabled' : ''}>${n}</option>`).join('')}</select></label></div></details>`).join('')}
     <button class="ghost" data-act="copyweek">Copy week as text</button>
     <p class="quiet">Warm up for five minutes first. Stop if something hurts, and check with a doctor before starting if you have an injury or a health condition.</p>`;
   $$('[data-day]', el).forEach((s) => (s.onchange = () => { const p = structuredClone(plan()); p.sessions.find((x) => x.id === s.dataset.day).day = +s.value; p.sessions.sort((a, b) => a.day - b.day); store.set('plan', p); }));
@@ -45,22 +46,39 @@ export function workoutView(el, app) {
   el.innerHTML = `<div class="title"><h1>${esc(w.name)}</h1><button class="pill" data-w="quit">Stop</button></div><p class="lead">Tick each set as you finish it. Last time\u2019s numbers are filled in for you.</p>
     ${w.ex.map((x, i) => `<section class="ex"><header><button class="name" data-act="show" data-move="${x.move}" data-g="${x.group}">${esc(x.name)}<small>Aim for ${x.target}</small></button></header>
       <div class="sets"><div class="sh"><span>Set</span><span>${u.u}</span><span>Reps</span><span></span></div>${x.sets.map((s, j) => `<div class="${s.ok ? 'ok' : ''}" data-e="${i}" data-j="${j}"><span>${j + 1}</span><input aria-label="Set ${j + 1} weight" inputmode="decimal" data-f="kg" value="${s.kg == null ? '' : +(s.kg * u.k).toFixed(1)}" placeholder="0"><input aria-label="Set ${j + 1} reps" inputmode="numeric" data-f="reps" value="${s.reps ?? ''}" placeholder="${esc(String(x.target).split(' x ').pop())}"><button aria-pressed="${!!s.ok}" aria-label="Set ${j + 1} done" data-w="tick">\u2713</button></div>`).join('')}</div></section>`).join('')}
-    <div class="row"><button class="primary" data-w="finish">Finish workout</button></div>`;
+    <div class="row"><button class="primary" data-w="finish">Finish workout</button><button class="ghost" data-w="sim">Switch to sim mode</button></div>`;
   const keep = () => store.local('live', w);
   el.oninput = (e) => { const r = e.target.closest('[data-e]'); if (!r) return; const s = w.ex[r.dataset.e].sets[r.dataset.j], v = num(e.target.value); s[e.target.dataset.f] = v == null ? null : e.target.dataset.f === 'kg' ? v / u.k : v; keep(); };
   el.onclick = (e) => {
     const b = e.target.closest('[data-w]'); if (!b) return;
     if (b.dataset.w === 'tick') { const r = b.closest('[data-e]'), x = w.ex[r.dataset.e], s = x.sets[r.dataset.j]; s.ok = !s.ok; if (s.ok && s.reps == null) { s.reps = parseInt(String(x.target).split(' x ').pop()) || null; $('[data-f=reps]', r).value = s.reps ?? ''; } r.classList.toggle('ok', s.ok); b.setAttribute('aria-pressed', s.ok); keep(); if (s.ok) app.rest(x.rest); return; }
-    if (b.dataset.w === 'quit') { const old = w; store.local('live', null); app.rest(0); location.hash = 'week'; toast('Workout stopped', { label: 'Undo', run: () => { store.local('live', old); location.hash = 'workout'; } }); return; }
-    const ex = w.ex.map((x) => ({ name: x.name, group: x.group, sets: x.sets.filter((s) => s.ok).map(({ kg, reps }) => ({ kg: kg || 0, reps: reps || 0 })) })).filter((x) => x.sets.length);
-    if (!ex.length) return toast('Tick at least one set first');
-    store.put('logs', uid(), { at: Date.now(), sid: w.sid, name: w.name, min: Math.max(1, Math.round((Date.now() - w.start) / 60000)), ex }); store.local('live', null); app.rest(0); location.hash = 'progress'; toast('Workout saved');
+    if (b.dataset.w === 'quit') return quitWorkout(app, 'workout', 'week');
+    if (b.dataset.w === 'sim') { app.rest(0); location.hash = 'sim'; return; }
+    saveWorkout(w, app);
   };
 }
-export function startWorkout(id) {
-  const s = session(id), easy = week() % 4 === 0;
+export function saveWorkout(w, app) {
+  const ex = saved(w); if (!ex.length) return toast('Finish at least one set first');
+  store.put('logs', uid(), { at: Date.now(), sid: w.sid, name: w.name, min: Math.max(1, Math.round((Date.now() - w.start) / 60000)), ex }); store.local('live', null); app.rest(0); location.hash = 'progress'; toast('Workout saved');
+}
+export function quitWorkout(app, from, to) { const old = store.local('live'); store.local('live', null); app.rest(0); location.hash = to; toast('Workout stopped', { label: 'Undo', run: () => { store.local('live', old); location.hash = from; } }); }
+// The workout in progress, if it is recent enough to pick up again.
+export const unfinished = () => { const w = store.local('live'); return w && Date.now() - w.start < 12 * 36e5 ? w : null; };
+const modes = (id) => `<button class="primary" data-act="start" data-mode="sim" data-s="${id}">Sim mode</button><button class="ghost" data-act="start" data-mode="workout" data-s="${id}">Regular mode</button>`;
+export function startWorkout(id, mode = 'workout') {
+  const old = unfinished(); if (old?.sid === id) { location.hash = mode; return; }
+  const s = session(id), easy = week() % 4 === 0; if (!s) return;
   store.local('live', { sid: id, name: s.name, start: Date.now(), ex: s.items.map((x) => { const p = lastSets(x.name), n = easy ? Math.max(1, Math.ceil(x.sets / 2)) : x.sets; return { name: x.name, move: x.move, group: x.group, rest: x.rest, target: `${n} x ${x.reps}`, sets: Array.from({ length: n }, (_, j) => ({ kg: p?.[Math.min(j, p.length - 1)]?.kg ?? null, reps: null })) }; }) });
-  location.hash = 'workout';
+  location.hash = mode;
+  if (old?.ex.some((x) => x.sets.some((q) => q.ok))) toast(`Your unfinished ${old.name} was replaced`, { label: 'Undo', run: () => { store.local('live', old); location.hash = 'body'; } });
+}
+// On the main page: today's workout, or the one in progress, in either mode.
+export function startCard(pick) {
+  const pl = plan(), n = nextSession(); if (!pl?.sessions || !n) return ''; const w = unfinished();
+  if (w) { const all = w.ex.flatMap((x) => x.sets); return `<section class="card start"><h2>${esc(w.name)} is in progress</h2><p class="quiet">${all.filter((x) => x.ok).length} of ${all.length} sets done. Carry on in either mode.</p><div class="row">${modes(w.sid)}</div></section>`; }
+  const s = session(pick) || n.s, when = s !== n.s ? DAYS[s.day] : n.in === 0 ? 'Today' : n.in === 1 ? 'Tomorrow' : DAYS[s.day];
+  return `<section class="card start"><h2>${when}: ${esc(s.name)}</h2><p class="quiet">${s.items.length} exercises, about ${s.minutes} min. Sim mode shows each one on your figure and times your rests. Regular mode is a checklist.</p><div class="row">${modes(s.id)}</div>
+    <label class="pick">Workout<select id="which">${pl.sessions.map((x) => `<option value="${x.id}" ${x === s ? 'selected' : ''}>${esc(x.name)}, ${DAYS[x.day]}</option>`).join('')}</select></label></section>`;
 }
 
 // ---------- Calories ----------
@@ -172,7 +190,7 @@ export function youView(el, app) {
 export function sideView(el, app) {
   const p = profile(); if (!p || !plan()?.sessions) { el.innerHTML = `<section class="card"><h2>Your plan goes here</h2><p>${sync.locked ? 'After you sign in' : 'After set-up'}, this side shows your next workout, today\u2019s food and your projection while you explore.</p></section>`; return; }
   const b = bodies(app.model), n = nextSession(), t = b.targets, day = store.item('meals', today())?.items || [], eat = (k) => total(day, k), pr = b.pr;
-  el.innerHTML = `<section class="card"><h2>${n.in === 0 ? 'Today' : n.in === 1 ? 'Tomorrow' : DAYS[n.s.day]}: ${n.s.name}</h2><ul class="mini">${n.s.items.map((x) => `<li><button data-act="show" data-move="${x.move}" data-g="${x.group}">${esc(x.name)}</button><span>${x.sets} x ${esc(x.reps)}</span></li>`).join('')}</ul><button class="primary" data-act="start" data-s="${n.s.id}">Start workout</button></section>
+  el.innerHTML = `<section class="card"><h2>${n.in === 0 ? 'Today' : n.in === 1 ? 'Tomorrow' : DAYS[n.s.day]}: ${n.s.name}</h2><ul class="mini">${n.s.items.map((x) => `<li><button data-act="show" data-move="${x.move}" data-g="${x.group}">${esc(x.name)}</button><span>${x.sets} x ${esc(x.reps)}</span></li>`).join('')}</ul><div class="row startrow">${modes(n.s.id)}</div></section>
     <section class="card"><h2>Food today</h2><div class="macros two">${[['Calories', eat('kcal'), t.kcal, ''], ['Protein', eat('p'), t.protein, ' g']].map(([l, v, g, u]) => `<div><span>${l}</span><strong>${v.toLocaleString()}<small> of ${g.toLocaleString()}${u}</small></strong><i class="bar"><b style="width:${Math.min(100, (v / g) * 100)}%"></b></i></div>`).join('')}</div><div class="row"><button class="ghost" data-act="meal">Scan a meal</button><a class="link" href="#meals">Add food</a></div></section>
     <section class="card"><h2>Estimate for week ${pr.weeks}</h2>${deltaTable(b)}</section>`;
 }

@@ -58,3 +58,17 @@ test('the food reader knows every food in the list, and nothing else', () => {
   assert.deepEqual([...new Set(info.ids.filter(Boolean))].sort(), DISHES.map((d) => d.id).sort(), 'run tools/food_model.py after changing the food names');
   assert.equal(fs.statSync(new URL('names.bin', at)).size, info.ids.length * info.size);
 });
+import { nextUp, firstUp, setRest, timed, goal, saved } from '../src/logic/sim.js';
+import { worked } from '../src/data/worked.js';
+test('sim mode goes set by set, then on to the next exercise', () => {
+  const w = { ex: [2, 1, 2].map((n, i) => ({ name: 'x' + i, group: 'chest', sets: Array.from({ length: n }, () => ({ ok: false })) })) }, order = [];
+  for (let at = firstUp(w); at; at = nextUp(w, at.e)) { order.push(`${at.e}${at.j}`); w.ex[at.e].sets[at.j].ok = true; }
+  assert.deepEqual(order, ['00', '01', '10', '20', '21']); assert.equal(firstUp(w), null);
+  w.ex[0].sets[1].ok = false; assert.deepEqual(firstUp(w), { e: 0, j: 1 }); w.ex[2].sets[1].ok = false; assert.deepEqual(firstUp(w), { e: 2, j: 1 }); assert.equal(saved(w).length, 3);
+});
+test('rest length stays in range', () => { assert.equal(setRest(10, -15), 0); assert.equal(setRest(595, 15), 600); assert.equal(setRest(60, 15), 75); });
+test('timed sets are told apart from counted ones', () => {
+  assert.deepEqual(timed('3 x 20-60 s'), { lo: 20, hi: 60, each: false }); assert.deepEqual(timed('3 x 30 s each'), { lo: 30, hi: 30, each: true });
+  for (const t of ['3 x 6-12', '3 x 20 taps', '3 x as many as you can', '3 x 8 each side']) assert.equal(timed(t), null, t); assert.equal(goal('3 x 6-12'), '6-12');
+});
+test('every exercise in a plan has muscles to highlight', () => { for (const [g, m] of Object.entries(MUSCLES)) for (const e of [...m.body, ...m.db, ...m.gym]) { const w = worked(e.move, g); assert.equal(w.main, g); for (const a of w.also) assert.ok(MUSCLES[a], a); } });

@@ -9,7 +9,8 @@ import { MUSCLES, EQUIPMENT } from './data/exercises.js';
 import { POSES } from './body/poses.js';
 import { openSetup, savePlan, scanInterrupted } from './ui/setup.js';
 import { openMeal } from './ui/meal.js';
-import { weekView, workoutView, caloriesView, mealsView, progressView, youView, sideView, deltaTable, startWorkout, swapItem, weekText, claimText } from './ui/views.js';
+import { weekView, workoutView, caloriesView, mealsView, progressView, youView, sideView, deltaTable, startWorkout, startCard, swapItem, weekText, claimText } from './ui/views.js';
+import { simView, leaveSim } from './ui/sim.js';
 import { $, $$, esc, toast } from './ui/kit.js';
 
 const BASE = import.meta.env.BASE_URL, main = $('#main'), IDS = Object.keys(MUSCLES);
@@ -18,13 +19,15 @@ const app = { model: null, render, rest, setGoal(goal) { const pl = plan(); if (
 const ctx = () => ({ base: BASE, model: app.model, onDone: afterSetup, onOpen: () => { if (fig) fig.paused = true; }, onClose: () => { if (fig) fig.paused = false; } });
 let fig;
 
-const VIEWS = { body: bodyView, week: weekView, workout: workoutView, calories: caloriesView, meals: mealsView, progress: progressView, you: youView };
+const VIEWS = { body: bodyView, week: weekView, workout: workoutView, sim: simView, calories: caloriesView, meals: mealsView, progress: progressView, you: youView };
 const route = () => (VIEWS[location.hash.slice(1)] ? location.hash.slice(1) : 'body');
 let shown, loadFailed = false;
-const NAMES = { week: 'My week', workout: 'My week', calories: 'Calories', meals: 'Meals', progress: 'Progress' };
+const NAMES = { week: 'My week', workout: 'My week', sim: 'Workout', calories: 'Calories', meals: 'Meals', progress: 'Progress' };
 const wait = '<p class="lead">Loading\u2026</p>', signIn = '<button class="primary" data-act="signin">Sign in or create an account</button>';
 function render() {
   const r = route(), same = shown === r, y = scrollY, f = document.activeElement?.id, open = same ? $$('details', main).map((d) => d.open) : null;
+  if (shown === 'sim' && r !== 'sim') { leaveSim(); if (fig) { fig.select(fig.groups.indexOf(ui.muscle)); ctl(); } }
+  if (!same && shown && fig?.move && r !== 'body') stopMove();
   main.onclick = main.oninput = null; document.body.dataset.view = r;
   // these pages need the body model, which arrives a moment after the page does
   if (sync.locked && r !== 'body' && (r !== 'you' || !sync.ready)) main.innerHTML = sync.ready ? `<section class="empty"><h1>${NAMES[r]}</h1><p>Sign in to see this. Your body, program and logs are only shown when you are signed in.</p>${signIn}</section>` : wait;
@@ -33,7 +36,7 @@ function render() {
   if (open && r !== 'body') $$('details', main).forEach((d, i) => { if (open[i] != null) d.open = open[i]; });
   if (app.model) { sideView($('#side'), app); const b = bodies(app.model); $('.under').innerHTML = profile() ? `<h2>${b.pr.weeks}-week estimate</h2>${deltaTable(b)}` : ''; }
   $$('nav a, .me').forEach((a) => { if (a.hash === '#' + r || (r === 'workout' && a.hash === '#week')) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
-  if (same) { scrollTo(0, y); if (f) document.getElementById(f)?.focus({ preventScroll: true }); } else { scrollTo(0, 0); if (shown) main.focus({ preventScroll: true }); if (r !== 'body' && fig?.move) stopMove(); }
+  if (same) { scrollTo(0, y); if (f) document.getElementById(f)?.focus({ preventScroll: true }); } else { scrollTo(0, 0); if (shown) main.focus({ preventScroll: true }); }
   shown = r;
 }
 
@@ -47,11 +50,12 @@ function invite() {
 }
 function bodyView(el) {
   const m = MUSCLES[ui.muscle], list = ui.tab === 'warm' ? m.warm : ui.tab === 'stretch' ? m.stretch : m[ui.equip];
-  el.innerHTML = `${invite()}
+  el.innerHTML = `${invite()}${sync.locked ? '' : startCard(ui.session)}
     <div class="title"><label class="muscle"><h1>${m.name}</h1><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg><select id="mus" aria-label="Muscle">${IDS.map((k) => `<option value="${k}" ${k === ui.muscle ? 'selected' : ''}>${MUSCLES[k].name}</option>`).join('')}</select></label><button class="pill" data-act="show" data-move="${list[Math.max(0, ui.open)]?.move}">${ui.move ? 'Stop the move' : 'Show the move'}</button></div>
     <div class="tabs" role="tablist">${[['warm', 'Warm-up'], ['main', 'Exercises'], ['stretch', 'Stretch']].map(([k, n]) => `<button role="tab" aria-selected="${ui.tab === k}" data-tab="${k}">${n}</button>`).join('')}</div>
     ${ui.tab === 'main' ? `<div class="tabs" role="tablist">${Object.entries(EQUIPMENT).map(([k, n]) => `<button role="tab" aria-selected="${ui.equip === k}" data-eq="${k}">${n}</button>`).join('')}</div>` : ''}
     <ul class="acc">${list.map((x, i) => `<li class="${ui.open === i ? 'open' : ''}"><button aria-expanded="${ui.open === i}" data-open="${i}"><span>${esc(x.name)}</span><i aria-hidden="true"></i></button>${ui.open === i ? `<div><p class="dose">${esc(x.dose)}</p><ol>${x.how.map((h) => `<li>${esc(h)}</li>`).join('')}</ol><button class="ghost" data-act="show" data-move="${x.move}">${ui.move === x.move ? 'Stop the move' : 'Show the move'}</button></div>` : ''}</li>`).join('')}</ul>`;
+  if ($('#which', el)) $('#which', el).onchange = (e) => { ui.session = e.target.value; render(); };
   $('#mus', el).onchange = (e) => pick(e.target.value, true);
   el.onclick = (e) => {
     const t = e.target.closest('[data-tab],[data-eq],[data-open]'); if (!t) return; const d = t.dataset;
@@ -83,14 +87,14 @@ $('.controls').onclick = (e) => {
   if (c === 'mode') { ui.mode = ui.mode === 'skin' ? 'muscle' : 'skin'; fig.setMode(ui.mode); } if (c === 'in') fig.zoom = Math.min(2.2, fig.zoom + 0.4); if (c === 'out') fig.zoom = Math.max(1, fig.zoom - 0.4); ctl();
 };
 function hold(on) {
-  if (!fig || fig.holding === on) return; fig.holding = on; fig.morphTo = on ? 1 : 0; document.body.classList.toggle('holding', on);
+  if (!fig || fig.holding === on || (on && route() === 'sim')) return; fig.holding = on; fig.morphTo = on ? 1 : 0; document.body.classList.toggle('holding', on);
   $('.badge').textContent = on ? `${profile() ? 'Estimate' : 'Sample estimate'}, week ${bodies(app.model).pr.weeks}` : ''; holdText(on); if (on) navigator.vibrate?.(12);
 }
 function gestures(cv) {
   let p = null, t;
   cv.addEventListener('pointerdown', (e) => { if (e.button) return; p = { x: e.clientX, y: e.clientY, lx: e.clientX, moved: false, id: e.pointerId }; t = setTimeout(() => { if (p && !p.moved) { p.held = true; try { cv.setPointerCapture(p.id); } catch { /* released */ } hold(true); } }, 260); });
   addEventListener('pointermove', (e) => { if (!p || e.pointerId !== p.id) return; const dx = e.clientX - p.x, dy = e.clientY - p.y; if (!p.moved && !p.held && Math.hypot(dx, dy) > 8) { p.moved = true; clearTimeout(t); } if (p.moved || p.held) { if (Math.abs(e.clientX - p.lx) && (p.moved || Math.abs(dx) > 8)) { fig.yaw += (e.clientX - p.lx) * 0.011; fig.targetYaw = null; if (!p.held) { fig.auto = false; ctl(); } } } p.lx = e.clientX; });
-  const end = (e) => { if (!p || e.pointerId !== p.id) return; clearTimeout(t); const q = p; p = null; if (q.held) return hold(false); if (!q.moved && e.type === 'pointerup') { const g = fig.pick(e.clientX, e.clientY); if (g > 0) pick(fig.groups[g]); } };
+  const end = (e) => { if (!p || e.pointerId !== p.id) return; clearTimeout(t); const q = p; p = null; if (q.held) return hold(false); if (!q.moved && e.type === 'pointerup' && route() !== 'sim') { const g = fig.pick(e.clientX, e.clientY); if (g > 0) pick(fig.groups[g]); } };
   addEventListener('pointerup', end); addEventListener('pointercancel', end);
   cv.addEventListener('touchmove', (e) => { if (p?.held && e.cancelable) e.preventDefault(); }, { passive: false });
   for (const el of [cv, $('#hold')]) el.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -110,7 +114,7 @@ document.addEventListener('click', async (e) => {
   if (act === 'show') return showMove(ui.move && b.classList.contains('pill') ? ui.move : move, g);
   if (act === 'signin' || sync.locked) { location.hash = 'you'; return; } // everything below is personal
   if (act === 'claim') { store.claim(); return toast('Added to your account'); } if (act === 'decline') { store.local('declined', true); return render(); }
-  if (act === 'start') return startWorkout(s); if (act === 'swap') return swapItem(s, +i);
+  if (act === 'start') return startWorkout(s, b.dataset.mode); if (act === 'swap') return swapItem(s, +i);
   if (act === 'copyweek') { try { await navigator.clipboard.writeText(weekText()); toast('Copied'); } catch { toast('Copying is blocked in this browser'); } return; }
   if (act === 'meal') return openMeal({ base: BASE, onOpen: ctx().onOpen, onClose: ctx().onClose });
   if (!app.model) return toast('Still loading, one moment');
@@ -128,8 +132,8 @@ function refreshBody() {
 }
 let queued; const typing = () => /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName) && main.contains(document.activeElement);
 // Someone signed in or out: close anything that was open for the last person, and start from what this one may see.
-function switched() { hold(false); $('#sheet').open && $('#sheet').close(); rest(0); $('#toast').className = ''; $('#toast').innerHTML = ''; ui.equip = store.local('equip') || plan()?.equip || 'body'; clearTimeout(queued); refreshBody(); render(); }
-store.onChange((k, remote) => { if (k === 'all') return switched(); if (k === 'local') return; clearTimeout(queued); queued = setTimeout(() => { refreshBody(); if (remote && typing()) return; if (route() === 'workout' && remote) return; render(); }, 0); });
+function switched() { ui.session = null; hold(false); $('#sheet').open && $('#sheet').close(); rest(0); $('#toast').className = ''; $('#toast').innerHTML = ''; ui.equip = store.local('equip') || plan()?.equip || 'body'; clearTimeout(queued); refreshBody(); render(); }
+store.onChange((k, remote) => { if (k === 'all') return switched(); if (k === 'local') return; clearTimeout(queued); queued = setTimeout(() => { refreshBody(); if (remote && typing()) return; if (route() === 'sim' || (route() === 'workout' && remote)) return; render(); }, 0); });
 sync.onChange(() => { if ((route() === 'you' && !typing()) || (route() === 'body' && !profile())) render(); });
 addEventListener('hashchange', () => { document.body.classList.remove('peek'); render(); });
 
@@ -138,7 +142,7 @@ addEventListener('hashchange', () => { document.body.classList.remove('peek'); r
   try {
     app.model = await loadModel(BASE + 'assets/'); const f = new Figure($('#fig'), app.model); await f.init(BASE + 'assets/'); fig = app.fig = f;
     await Promise.race([sync.known, new Promise((r) => setTimeout(r, 4000))]); // so a signed-in person doesn't see the sample first
-    refreshBody(); f.select(f.groups.indexOf(ui.muscle)); if (f.reduced) f.auto = false; gestures($('#fig')); ctl(); render(); $('.loading').remove(); document.body.classList.add('ready');
+    refreshBody(); if (route() !== 'sim') f.select(f.groups.indexOf(ui.muscle)); if (f.reduced) f.auto = false; gestures($('#fig')); ctl(); render(); $('.loading').remove(); document.body.classList.add('ready');
     if (scanInterrupted() && profile()) openSetup({ ...ctx(), step: 'scan', err: 'Your phone reloaded the page while the camera was open. Take the photos in the Camera app first, then choose them here.' });
   } catch (e) { console.error(e); loadFailed = true; render(); if ($('.loading')) $('.loading').textContent = 'The 3D figure could not load on this device. The rest of the app still works.'; }
   if (import.meta.env.PROD && 'serviceWorker' in navigator) navigator.serviceWorker.register(BASE + 'sw.js').catch(() => {});

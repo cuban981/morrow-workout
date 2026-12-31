@@ -5,6 +5,7 @@ A workout web app built around a 3D figure of your own body. Tap a muscle to tra
 - **Body scan**: a front and a side photo are read on the device (MediaPipe pose model, served by this app). Photos are never uploaded or stored. You can also type tape measurements.
 - **Projection**: average results for your size, experience, program and calorie target, shown on a stylised figure. It is an estimate, not a promise or medical advice.
 - **Program, exercises, meals, calories, progress**: a weekly plan, a workout logger with rest timer, meal builder and charts.
+- **Sim mode**: start a workout from the main page and your figure, in gym clothes, does each exercise with the working muscles lit up (red for the main one, amber for those helping). Rests are timed, you set how long they last, and the next set or exercise follows. Regular mode is the checklist.
 - **Meal scan**: take a photo of a meal, tap each food on it, check the name and set the portion. The food model runs on the device, so photos are never uploaded or stored. The first scan downloads about 38 MB, then it is kept for offline use. Calories are typical values for the portion chosen, not a measurement of the plate.
 - **iPhone and iPad**: one column on a phone, two on an upright iPad, three on a sideways iPad.
 

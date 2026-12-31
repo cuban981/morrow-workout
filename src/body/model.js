@@ -22,7 +22,7 @@ export class BodyModel {
     const w = (v, re) => { let s = 0; for (let k = 0; k < 4; k++) if (re.test(bones[si[v * 4 + k]][0])) s += sw[v * 4 + k]; return s / 255; };
     const arm = new Float32Array(nv), armL = new Float32Array(nv);
     for (let v = 0; v < nv; v++) { arm[v] = w(v, /^(uarm|farm|hand)/); armL[v] = w(v, /^(uarm|farm)L/); }
-    const trunk = [], left = [];
+    this.armWeight = arm; const trunk = [], left = [];
     for (let t = 0; t < tri.length; t += 3) {
       const f = [geo[tri[t]], geo[tri[t + 1]], geo[tri[t + 2]]];
       if (Math.min(...f.map((v) => armL[v])) > 0.35) left.push(...f);

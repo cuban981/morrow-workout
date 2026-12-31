@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { POSES } from './poses.js';
+import { CUT, garment, shoe, neighbours } from './gym.js';
 
 const V = (a) => new THREE.Vector3(...a);
 const RAD = Math.PI / 180;
@@ -44,14 +45,13 @@ export class Figure {
     const g = c.getContext('2d', { willReadFrequently: true }); g.imageSmoothingEnabled = false; g.drawImage(groupImg, 0, 0);
     const px = g.getImageData(0, 0, c.width, c.height).data; this.idSize = c.width; this.ids = new Uint8Array(c.width * c.height);
     for (let i = 0; i < this.ids.length; i++) this.ids[i] = px[i * 4];
-    this.selSize = 1024; this.selData = new Uint8Array(this.selSize ** 2 * 2); // R selected muscle, G any muscle
-    for (let y = 0; y < 1024; y++) for (let x = 0; x < 1024; x++) this.selData[(y * 1024 + x) * 2 + 1] = this.#cover(x, y, (v) => v > 0);
+    this.selSize = 1024; this.selData = new Uint8Array(this.selSize ** 2 * 2); // R main muscle, G muscles that help
     this.selTex = new THREE.DataTexture(this.selData, 1024, 1024, THREE.RGFormat);
     Object.assign(this.selTex, { magFilter: THREE.LinearFilter, minFilter: THREE.LinearFilter }); this.selTex.needsUpdate = true;
 
     this.u = {
       tFlesh: { value: flesh }, tMN: { value: mnorm }, tSN: { value: snorm }, tSkin: { value: skinTex }, uFuzz: { value: 0 }, uWash: { value: 1 }, tLayers: { value: layers }, tHair: { value: hair }, uBeard: { value: 0 }, uBelt: { value: new THREE.Vector3() }, uUnder: { value: new THREE.Vector3() }, uIris: { value: new THREE.Color('#3b2212') }, tSel: { value: this.selTex }, uMode: { value: 0 }, uSel: { value: 0 }, uDef: { value: new THREE.Vector2(.4, .7) }, uMorph: { value: 0 },
-      uSkin: { value: new THREE.Color('#b98563') }, uHair: { value: new THREE.Color('#2a1d16') }, uHairOn: { value: 1 }, uTop: { value: 0 }, uCloth: { value: new THREE.Color('#23272b') }, uBand: { value: new THREE.Color('#d9ddd8') }, uTime: { value: 0 },
+      uSkin: { value: new THREE.Color('#b98563') }, uHair: { value: new THREE.Color('#2a1d16') }, uHairOn: { value: 1 }, uTop: { value: 0 }, uCloth: { value: new THREE.Color('#23272b') }, uBand: { value: new THREE.Color('#d9ddd8') }, uTime: { value: 0 }, uGym: { value: 0 }, uG0: { value: new THREE.Vector4() }, uG1: { value: new THREE.Vector4() },
     };
     this.#mesh(); this.#props(); this.setLook({ hairStyle: 'short' }); this.resize();
     new ResizeObserver(() => this.resize()).observe(this.canvas.parentElement);
@@ -87,13 +87,15 @@ export class Figure {
     meta.bones.forEach(([, p], i) => { if (p >= 0) this.bones[p].add(this.bones[i]); });
     this.B = Object.fromEntries(this.bones.map((b) => [b.name, b]));
     geo.setAttribute('aS', new THREE.BufferAttribute(new Float32Array(nr * 2), 2)); geo.setAttribute('aEye', new THREE.BufferAttribute(new Float32Array(nr * 3), 3));
+    const arm = new Float32Array(nr); for (let i = 0; i < nr; i++) arm[i] = this.model.armWeight[a.geo[i]]; geo.setAttribute('aArm', new THREE.BufferAttribute(arm, 1));
     const mat = new THREE.MeshPhysicalMaterial({ roughness: 0.5, metalness: 0, sheen: 0 });
     mat.onBeforeCompile = (s) => {
       Object.assign(s.uniforms, this.u);
-      s.vertexShader = 'varying vec2 vU; varying vec3 vP; varying vec3 vEye; varying vec2 vS; attribute vec2 aS; attribute vec3 aEye;\n' + s.vertexShader.replace('#include <uv_vertex>', 'vU = uv; vP = position; vEye = aEye; vS = aS;');
-      s.fragmentShader = `varying vec2 vU; varying vec3 vP; varying vec3 vEye; varying vec2 vS; uniform sampler2D tFlesh,tMN,tSN,tSkin,tLayers,tSel,tHair; uniform float uMode,uSel,uMorph,uFuzz,uWash,uHairOn,uBeard,uTop,uTime; uniform vec2 uDef; uniform vec3 uBelt,uUnder,uSkin,uHair,uCloth,uBand,uIris;
+      s.vertexShader = 'attribute float aArm; varying float vArm; varying vec2 vU; varying vec3 vP; varying vec3 vEye; varying vec2 vS; attribute vec2 aS; attribute vec3 aEye;\n' + s.vertexShader.replace('#include <uv_vertex>', 'vU = uv; vP = position; vEye = aEye; vS = aS; vArm = aArm;');
+      s.fragmentShader = `varying vec2 vU; varying vec3 vP; varying vec3 vEye; varying vec2 vS; uniform sampler2D tFlesh,tMN,tSN,tSkin,tLayers,tSel,tHair; uniform float uMode,uSel,uMorph,uFuzz,uWash,uHairOn,uBeard,uTop,uTime; uniform vec2 uDef; uniform vec3 uBelt,uUnder,uSkin,uHair,uCloth,uBand,uIris; uniform float uGym; varying float vArm;
         float gCloth, gM, gDef, gEye, gLip, gWet;
         ${NOISE}
+        ${CUT}
         float gSee;
         // Slopes are stored in the surface's own frame, so they stay steady at grazing angles and never sparkle.
         vec3 detail(vec3 p, vec3 n, vec2 slope){ vec3 px=dFdx(p), py=dFdy(p); vec2 ux=dFdx(vU), uy=dFdy(vU); float det=ux.x*uy.y-uy.x*ux.y; vec3 T=(px*uy.y-py*ux.y)*(det<0.?-1.:1.); T-=n*dot(n,T); float l=length(T); if(l<1e-9) return n; T/=l; vec3 B=cross(n,T); return normalize(n+T*slope.x+B*slope.y); }
@@ -104,11 +106,13 @@ export class Figure {
           float rawNL = dot( geometryNormal, directLight.direction ); vec3 wrap = vec3(.20,.10,.07) * gWet;
           vec3 irradiance = mix( vec3(dotNL), saturate( (rawNL + wrap) / ((1.+wrap)*(1.+wrap)) ), step(.001,gWet) ) * directLight.color;`))
         .replace('#include <map_fragment>', `
+          // skin well under the clothes is left out, so it can't poke through them
+          float sock=uGym*step(0.,sockIn(vP)); if(uGym>.5&&(max(topIn(vP,vArm,vS),shortsIn(vP,vArm,vS))>.3||vP.y<uG1.z*.72)) discard;
           vec4 L=texture2D(tLayers,vU); vec4 S=texture2D(tSel,vU); vec3 A3=texture2D(tSkin,vU).rgb, H=texture2D(tHair,vU).rgb; vec4 M3=texture2D(tMN,vU), K3=texture2D(tSN,vU);
           gEye=step(.2,dot(vEye,vEye)); gDef=mix(uDef.x,uDef.y,uMorph); gM=1.-gEye;
           // muscle shows through where the fat is thin, and more as the body gets leaner
           gSee=clamp(mix(.62,.05,K3.b)+gDef*mix(.55,1.05,K3.b),.05,1.);
-          float by=vS.x-(uBelt.x+uBelt.y*vS.y), uy=vS.x-(uUnder.x+uUnder.y*vS.y), e1=fwidth(vS.x)*.8+.004; float lower=smoothstep(.42,.58,L.r)*(1.-smoothstep(-e1,e1,by)), topC=smoothstep(.42,.58,L.g)*uTop*smoothstep(-e1,e1,uy); gCloth=max(lower,topC)*(1.-gEye);
+          float by=vS.x-(uBelt.x+uBelt.y*vS.y), uy=vS.x-(uUnder.x+uUnder.y*vS.y), e1=fwidth(vS.x)*.8+.004; float lower=smoothstep(.42,.58,L.r)*(1.-smoothstep(-e1,e1,by)), topC=smoothstep(.42,.58,L.g)*uTop*smoothstep(-e1,e1,uy); gCloth=max(lower,topC)*(1.-gEye)*(1.-uGym);
           float band=max(lower*smoothstep(-.27-e1,-.27+e1,by),topC*(1.-smoothstep(.22-e1,.22+e1,uy)))*gCloth; float ao=mix(L.b,1.,gEye*.55);
           float deep=smoothstep(.5,.95,A3.g), warm=min(A3.g*2.,1.)*(1.-deep); gLip=deep*(1.-gCloth)*(1.-gEye);
           float n2=vn(vP*6.5), n3=vn(vP*24.), n4=vn(vP*70.);
@@ -122,12 +126,13 @@ export class Figure {
           skin=mix(skin,uHair*.8,(brow*.8)*(1.-gEye)); skin=mix(skin,uHair*.55,scalp*(.86+.14*strand)*(1.-gEye)); skin=mix(skin,mix(skin,uHair*.7,mix(.72,.96,uBeard)),bd*min(1.,uBeard*1.6)*(.78+.22*strand)*(1.-gEye));
           vec3 red=texture2D(tFlesh,vU).rgb; red=red*(red*.95+.10)*vec3(1.,.92,.82); red*=mix(.30,1.12,smoothstep(.25,.85,M3.b))*mix(.4,1.,smoothstep(0.,.8,ao))*(.9+.2*n2);
           vec3 col=mix(skin,red,uMode);
-          vec3 cloth=mix(uCloth,uBand,band)*mix(.35,1.,ao)*(.95+.1*n3); col=mix(col,cloth,gCloth);
+          vec3 cloth=mix(uCloth,uBand,band)*mix(.35,1.,ao)*(.95+.1*n3); col=mix(col,cloth,gCloth); col=mix(col,vec3(.72,.73,.70)*mix(.5,1.,ao)*(.9+.1*sin(vP.x*60.)),sock); gCloth=max(gCloth,sock);
           if(gEye>.5){ vec3 e=normalize(vEye); float a=acos(clamp(e.z,-1.,1.)); float an=atan(e.y,e.x); vec3 white=vec3(.66,.60,.56)*(1.-.35*smoothstep(.5,1.1,a)); float ir=1.-smoothstep(.46,.50,a);
             vec3 iris=uIris*(.6+1.3*vn(vec3(cos(an)*9.,sin(an)*9.,a*5.)))*(1.-.6*smoothstep(.36,.49,a)); col=mix(white,iris,ir); col=mix(col,vec3(.006),1.-smoothstep(.17,.20,a)); col*=mix(.35,1.,smoothstep(.0,.42,.34-e.y+.35)); }
           // selected muscle: a glowing edge and a light wash, so the body stays visible underneath
           float sw=S.r, edge=smoothstep(.12,.42,sw)*(1.-smoothstep(.58,.92,sw)), sel=smoothstep(.35,.65,sw)*(1.-gEye), wash=mix(.24*uWash,.58,uMode); edge*=1.-gEye;
-          vec3 hot=mix(col*vec3(2.1,.62,.42)+vec3(.10,.008,.004),vec3(.85,.075,.035)*(.45+.75*smoothstep(.3,.9,M3.b)),uMode); col=mix(col,hot,sel*uSel*wash*(gCloth>.5?.6:1.)); vec3 glow=(vec3(1.1,.13,.045)*edge*(.75+.25*sin(uTime*2.6))+vec3(.06,.004,.001)*sel*max(uWash,uMode))*uSel;
+          vec3 hot=mix(col*vec3(2.1,.62,.42)+vec3(.10,.008,.004),vec3(.85,.075,.035)*(.45+.75*smoothstep(.3,.9,M3.b)),uMode); col=mix(col,hot,sel*uSel*wash*(gCloth>.5?.6:1.));
+          float also=smoothstep(.35,.65,S.g)*(1.-sel)*(1.-gEye); col=mix(col,col*vec3(1.7,.95,.42)+vec3(.07,.022,0.),also*uSel*.5); vec3 glow=(vec3(1.1,.13,.045)*edge*(.75+.25*sin(uTime*2.6))+vec3(.06,.004,.001)*sel*max(uWash,uMode))*uSel;
           gWet=(1.-gCloth)*(1.-gEye)*(1.-uMode*.6); diffuseColor.rgb=col;`)
         .replace('#include <normal_fragment_maps>', `
           { vec2 ms=(texture2D(tMN,vU).rg-.5)*2.6, ss=(texture2D(tSN,vU).rg-.5)*1.5*gSee*1.3; vec2 sl=mix(ss,ms*1.15,uMode)*(1.-gCloth*.8)*(1.-gEye); vec3 q=-vViewPosition;
@@ -139,6 +144,7 @@ export class Figure {
     const mesh = this.mesh = new THREE.SkinnedMesh(geo, mat); mesh.frustumCulled = false; mesh.add(this.bones[0]); mesh.castShadow = mesh.receiveShadow = true;
     this.rig = new THREE.Group(); this.rig.add(mesh); this.turn.add(this.rig);
     this.scalp = this.#shells('scalp', 30); this.beard = this.#shells('beard', 16);
+    this.gym = ['shorts', 'top'].map((n) => { const m = garment(n, this.model, geo, this.u, NOISE); this.rig.add(m); return m; }); this.shoes = []; this.gymStale = true;
     // soft contact shadow
     const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'), gr = g.createRadialGradient(64, 64, 4, 64, 64, 62); gr.addColorStop(0, 'rgba(0,0,0,.6)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
     this.shadow = new THREE.Mesh(new THREE.PlaneGeometry(9, 7), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false })); this.shadow.rotation.x = -Math.PI / 2; this.turn.add(this.shadow);
@@ -171,10 +177,23 @@ export class Figure {
     mat.customProgramCacheKey = () => name;
     const mesh = new THREE.SkinnedMesh(g, mat); mesh.frustumCulled = false; mesh.castShadow = false; mesh.receiveShadow = true; mesh.userData = { ids, layers, u }; this.rig.add(mesh); return mesh;
   }
+
   #fillShells(mesh) {
     const { ids, layers, u } = mesh.userData, g = mesh.geometry, G = this.geo, n = ids.length;
     for (const [to, from] of [['position', 0], ['normal', 0], ['position', 1], ['normal', 1]].map(([k, m]) => m ? [g.morphAttributes[k][0], G.morphAttributes[k][0]] : [g.attributes[k], G.attributes[k]])) { for (let i = 0; i < n; i++) for (let c = 0; c < 3; c++) { const v = from.array[ids[i] * 3 + c]; for (let l = 0; l < layers; l++) to.array[(l * n + i) * 3 + c] = v; } to.needsUpdate = true; }
     g.dispose(); u.uCenter.value.copy(this.J.head).add(V([0, 0.75, 0.05])); mesh.bind(this.mesh.skeleton, this.mesh.bindMatrix); mesh.updateMorphTargets();
+  }
+
+  // Clothes are only worked out when they are worn, and again when the body changes.
+  setGym(on) {
+    this.gymOn = on; this.u.uGym.value = on ? 1 : 0;
+    if (on && this.gymStale && this.J) {
+      this.gymStale = false; const { now, later, J } = this.surface, N0 = this.#normals(now), N1 = this.#normals(later); this.links ||= neighbours(this.model);
+      this.u.uG0.value.set(J.uarmL.x, J.uarmL.y, J.neck.y, J.neck.z); this.u.uG1.value.set(J.thighL.y, J.shinL.y, J.footL.y, 0);
+      for (const m of this.gym) { m.userData.fill(now, later, N0, N1, J, this.links, (P) => this.#normals(P)); m.bind(this.mesh.skeleton, this.mesh.bindMatrix); }
+      for (const o of this.shoes) { o.removeFromParent(); o.userData.free(); } this.shoes = ['L', 'R'].map((s) => { const o = shoe(now, this.model, J, s); this.B['foot' + s].add(o); return o; });
+    }
+    for (const m of [...this.gym, ...this.shoes]) m.visible = on;
   }
 
   #props() {
@@ -204,6 +223,8 @@ export class Figure {
     geo.dispose();
     const J = meta.bones.map((_, i) => { const j = this.model.joint(now, i); return V([j[0] * k, (j[1] - lo) * k, j[2] * k]); });
     this.J = Object.fromEntries(meta.bones.map(([n], i) => [n, J[i]]));
+    const scaled = (P, low, s) => { const Q = new Float32Array(meta.nv * 3); for (let i = 0; i < Q.length; i++) Q[i] = (P[i] - (i % 3 === 1 ? low : 0)) * s; return Q; };
+    this.surface = { now: scaled(now, lo, k), later: scaled(later, lo2, k2), J: this.J }; this.gymStale = true;
     const inv = J.map((j) => new THREE.Matrix4().makeTranslation(-j.x, -j.y, -j.z));
     meta.bones.forEach(([, p], i) => { this.bones[i].position.copy(p >= 0 ? J[i].clone().sub(J[p]) : J[i]); this.bones[i].quaternion.identity(); });
     this.mesh.bind(new THREE.Skeleton(this.bones, inv), new THREE.Matrix4());
@@ -219,6 +240,7 @@ export class Figure {
     for (let i = 0; i < nr; i++) { v.fromArray(pos, i * 3); this.mesh.applyBoneTransform(i, v); st[i * 2] = v.y; st[i * 2 + 1] = v.z; if (belt.has(a.geo[i])) Q[0].push([v.y, v.z]); if (under.has(a.geo[i])) Q[1].push([v.y, v.z]); }
     geo.attributes.aS.needsUpdate = true;
     const line = (P, u) => { let sy = 0, sz = 0, yz = 0, zz = 0; for (const [y, z] of P) { sy += y / P.length; sz += z / P.length; } for (const [y, z] of P) { yz += (y - sy) * (z - sz); zz += (z - sz) ** 2; } const b = yz / zz; u.set(sy - b * sz, b, 0); };
+    if (this.gymOn) this.setGym(true);
     line(Q[0], this.u.uBelt.value); line(Q[1], this.u.uUnder.value);
   }
 
@@ -307,9 +329,11 @@ export class Figure {
   }
 
   play(key) { this.move = key && POSES[key] ? { key, mv: POSES[key], t: 0 } : null; if (this.move) { this.lastMove = this.move; this.targetYaw = this.yaw - (((this.yaw % 6.2832) + 9.4248) % 6.2832 - 3.1416) - .95; } }
-  select(id) {
-    this.selected = id; this.washT = 0;
+  // id: the main muscle. also: others that help, shown in a softer colour.
+  select(id, also = []) {
+    const key = [id, ...also].join(); this.washT = 0; if (key === this.selKey) return; this.selKey = key; this.selected = id;
     for (let y = 0; y < 1024; y++) for (let x = 0; x < 1024; x++) this.selData[(y * 1024 + x) * 2] = id ? this.#cover(x, y, (v) => v === id) : 0;
+    for (let y = 0; y < 1024; y++) for (let x = 0; x < 1024; x++) this.selData[(y * 1024 + x) * 2 + 1] = also.length ? this.#cover(x, y, (v) => also.includes(v)) : 0;
     if (id) this.#soften(3);
     this.selTex.needsUpdate = true; this.u.uSel.value = id ? 1 : 0;
   }
@@ -329,18 +353,18 @@ export class Figure {
     else if (this.auto && !this.move && !this.holding && !this.reduced) this.yaw += dt * .32;
     this.turn.rotation.y = this.yaw; this.turn.updateMatrixWorld();
     this.morph += (this.morphTo - this.morph) * (1 - Math.exp(-dt * 7)); if (Math.abs(this.morphTo - this.morph) < .002) this.morph = this.morphTo;
-    this.mesh.morphTargetInfluences[0] = this.morph; this.u.uMorph.value = this.morph; this.u.uSel.value = this.selected ? 1 - this.morph : 0;
+    this.mesh.morphTargetInfluences[0] = this.morph; for (const m of this.gym) if (m.visible) m.morphTargetInfluences[0] = this.morph; this.u.uMorph.value = this.morph; this.u.uSel.value = this.selected ? 1 - this.morph : 0;
     this.u.uMode.value += ((this.modeTo || 0) - this.u.uMode.value) * Math.min(1, dt * 8); this.u.uTime.value += dt;
-    this.washT = (this.washT || 0) + dt; this.u.uWash.value = 0.12 + 0.88 * Math.min(1, Math.max(0, 3.2 - this.washT)); // the tint settles into an outline, so the skin shows
+    this.washT = (this.washT || 0) + dt; this.u.uWash.value = this.gymOn ? 1 : 0.12 + 0.88 * Math.min(1, Math.max(0, 3.2 - this.washT)); // the tint settles into an outline, so the skin shows
     this.moveBlend += ((this.move ? 1 : 0) - this.moveBlend) * Math.min(1, dt * 6); if (this.moveBlend < .004 && !this.move) { this.moveBlend = 0; this.lastMove = null; }
     const m = this.move || this.lastMove;
     if (m) { if (this.move && !this.reduced) m.t += dt * 1000 / m.mv.beat; const s = this.reduced ? 1 : 1 - Math.abs((m.t % 2) - 1); this.pose(ease(s), m.mv, Math.min(1, this.moveBlend * 1.02)); }
     else { this.breath = (this.breath || 0) + dt; this.pose(0, POSES.stand); }
     // camera frames the standing body, or pulls back for wide moves
     const wide = this.moveBlend, asp = this.camera.aspect, mm = m?.mv, floor = mm?.floor, mix = (a, b) => a + (b - a) * wide;
-    const fit = Math.max(mix(20.4, mm?.bar ? 28 : floor ? 15 : 24), mix(11.6, floor || mm?.bench ? 21 : 14) / asp) / (2 * Math.tan(12 * RAD)) / mix(this.zoom, 1);
+    const fit = Math.max(mix(20.4, mm?.bar ? 28 : floor ? 15 : this.gymOn ? 23 : 24), mix(11.6, floor || mm?.bench ? 21 : 14) / asp) / (2 * Math.tan(12 * RAD)) / mix(this.zoom, 1);
     this.dist = this.dist ? this.dist + (fit - this.dist) * Math.min(1, dt * 6) : fit;
-    const cy = mix(8.6 + Math.max(0, this.zoom - 1) * 2.6, mm?.bar ? 11 : floor ? 4.2 : mm?.bench ? 6 : 9.8);
+    const cy = mix(8.6 + Math.max(0, this.zoom - 1) * 2.6, mm?.bar ? 11 : floor ? 4.2 : mm?.bench ? 6 : this.gymOn ? 9.2 : 9.8);
     this.camera.position.set(0, cy + 1.2 + wide * 3, this.dist); this.camera.lookAt(0, cy, 0);
     this.renderer.render(this.scene, this.camera);
   }
