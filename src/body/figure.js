@@ -44,7 +44,7 @@ export class Figure {
     new ResizeObserver(() => this.resize()).observe(this.canvas.parentElement);
     new IntersectionObserver((e) => { this.visible = e[0].isIntersecting; }).observe(this.canvas);
     let last = performance.now();
-    const tick = (t) => { requestAnimationFrame(tick); const dt = Math.min(0.05, (t - last) / 1000); last = t; if (this.visible && !document.hidden) this.frame(dt); };
+    const tick = (t) => { requestAnimationFrame(tick); const dt = Math.min(0.05, (t - last) / 1000); last = t; if (this.visible && !this.paused && !document.hidden) this.frame(dt); };
     requestAnimationFrame(tick);
   }
 

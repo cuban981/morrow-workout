@@ -4,19 +4,23 @@ import { profile, plan, STARTER, STARTER_PLAN } from '../me.js';
 import { GOALS, ACTIVITY } from '../logic/nutrition.js';
 import { EQUIPMENT, MUSCLES } from '../data/exercises.js';
 import { buildPlan } from '../logic/plan.js';
-import { analyse, loadVision } from '../scan/vision.js';
+import { analyse, loadVision, onProgress, shrink, ScanTimeout } from '../scan/vision.js';
 import { measureScan, checkView } from '../scan/measure.js';
 import { $, $$, chips, field, num, metric, LEN, MASS, esc, toast } from './kit.js';
 
 const SITES = { neck: ['Neck', 'Just below the Adam\u2019s apple'], chest: ['Chest', 'Around the fullest part'], waist: ['Waist', ''], hips: ['Hips', 'Around the widest part'], arm: ['Upper arm', 'Relaxed, halfway down'], thigh: ['Thigh', 'A hand below the crotch'], calf: ['Calf', 'The widest part'] };
 const RANGE = { neck: [22, 65], chest: [55, 190], waist: [45, 200], hips: [55, 200], arm: [14, 70], thigh: [28, 110], calf: [18, 70] };
-let dlg, base, model, onDone, draft, shots, step, scanNote;
+let dlg, base, model, onDone, draft, shots, step, scanNote, offProgress;
+// Phones may reload a page that was in the background while the camera was open. This remembers to come back to the scan.
+const resume = (on) => { try { on ? sessionStorage.setItem('morrow.scan', '1') : sessionStorage.removeItem('morrow.scan'); } catch { /* private mode */ } };
+export const scanInterrupted = () => { try { return !!sessionStorage.getItem('morrow.scan'); } catch { return false; } };
 
 export function openSetup(opts) {
   ({ base, model, onDone } = opts); step = opts.step || 'you'; shots = {}; scanNote = null;
-  draft = { p: { ...STARTER, ...profile(), m: { ...(profile()?.m || {}) } }, pl: { ...STARTER_PLAN, ...plan() }, fresh: !profile() };
+  draft = { err: opts.err, p: { ...STARTER, ...profile(), m: { ...(profile()?.m || {}) } }, pl: { ...STARTER_PLAN, ...plan() }, fresh: !profile() };
   if (draft.fresh) { draft.p.weight = draft.p.height = draft.p.age = null; }
-  dlg = $('#sheet'); draw(); dlg.showModal(); dlg.onclose = () => { for (const s of Object.values(shots)) if (s.url) URL.revokeObjectURL(s.url); shots = {}; stopCamera(); dlg.innerHTML = ''; };
+  dlg = $('#sheet'); draw(); dlg.showModal(); opts.onOpen?.();
+  dlg.onclose = () => { shots = {}; resume(false); offProgress?.(); stopCamera(); dlg.innerHTML = ''; opts.onClose?.(); };
 }
 const head = (t, sub) => `<header class="sheet-head"><div><h2>${t}</h2>${sub ? `<p>${sub}</p>` : ''}</div><button type="button" class="icon" data-x aria-label="Close">\u2715</button></header>`;
 
@@ -39,7 +43,7 @@ function draw() {
       <fieldset class="chips"><legend>Extra attention (up to 2)</legend>${Object.entries(MUSCLES).map(([k, m]) => `<label><input type="checkbox" name="focus" value="${k}" ${pl.focus.includes(k) ? 'checked' : ''}><span>${m.name}</span></label>`).join('')}</fieldset>
       <footer>${draft.fresh ? '<button type="button" class="ghost" data-go="you">Back</button>' : ''}<button class="primary">${draft.fresh ? 'Next: scan your body' : 'Save program'}</button></footer>`,
     scan: () => `${head('Scan your body', 'Two photos in underwear or snug shorts. They are read on this device, never uploaded, and forgotten when you close this.')}
-      <div class="shots">${['front', 'side'].map((k) => { const s = shots[k]; return `<div class="shot ${s?.ok ? 'ok' : ''}">${s?.url ? `<img src="${s.url}" alt="Your ${k} photo">` : guide(k)}<strong>${k === 'front' ? 'Front' : 'Side'}</strong><span>${s?.busy ? 'Reading\u2026' : s?.msg ? esc(s.msg) : k === 'front' ? 'Feet apart, arms out like an A' : 'Side-on, arms straight ahead'}</span><label class="ghost btn">${s?.url ? 'Choose another' : 'Choose photo'}<input type="file" accept="image/*" data-shot="${k}" hidden></label></div>`; }).join('')}</div>
+      <div class="shots">${['front', 'side'].map((k) => { const s = shots[k]; return `<div class="shot ${s?.ok ? 'ok' : ''}">${s?.url ? `<img src="${s.url}" alt="Your ${k} photo">` : guide(k)}<strong>${k === 'front' ? 'Front' : 'Side'}</strong><span>${s?.busy ? '<span data-load>Reading your photo\u2026</span>' : s?.msg ? esc(s.msg) : k === 'front' ? 'Feet apart, arms out like an A' : 'Side-on, arms straight ahead'}</span><label class="ghost btn" ${s?.busy ? 'hidden' : ''}>${s?.url ? 'Choose another' : 'Choose photo'}<input type="file" accept="image/*" data-shot="${k}" hidden></label></div>`; }).join('')}</div>
       ${navigator.mediaDevices?.getUserMedia && isSecureContext ? '<button type="button" class="ghost wide" data-cam>Take both with a timer</button>' : ''}
       <ul class="tips"><li>Prop the phone upright at waist height, about 8 feet (2.5 m) away.</li><li>Use a plain wall and even light, with your whole body in view.</li><li>Keep the phone in the same place for both photos.</li></ul>
       <p class="err" role="alert">${esc(draft.err || '')}</p>
@@ -58,7 +62,8 @@ function draw() {
   $$('[data-shot]', dlg).forEach((i) => (i.onchange = () => i.files[0] && addShot(i.dataset.shot, i.files[0])));
   $('[data-cam]', dlg)?.addEventListener('click', camera);
   $('form', dlg).onsubmit = (e) => { e.preventDefault(); next(); };
-  if (step === 'scan') loadVision(base).catch(() => {});
+  resume(step === 'scan' && !draft.err); offProgress?.();
+  if (step === 'scan') { loadVision(base).catch(() => {}); offProgress = onProgress((v) => $$('[data-load]', dlg).forEach((e) => { e.textContent = v < 1 ? `Getting the scanner ready, ${Math.round(v * 100)}%` : 'Reading your photo\u2026'; })); }
 }
 
 function read(strict) {
@@ -92,15 +97,16 @@ function next() {
 function logBody() { const { p } = draft; store.put('body', today(), { at: Date.now(), kg: p.weight, m: { ...p.m } }); }
 function finish(reveal) { dlg.close(); onDone?.(reveal); }
 
-async function addShot(k, file) {
-  if (shots[k]?.url) URL.revokeObjectURL(shots[k].url);
-  const s = (shots[k] = { url: URL.createObjectURL(file), busy: true }); draft.err = ''; draw();
+async function addShot(k, source) {
+  const s = (shots[k] = { busy: true }); draft.err = ''; draw();
+  await new Promise((r) => setTimeout(r, 50)); // let the page show it is working first
   try {
-    const img = new Image(); img.src = s.url; await img.decode();
-    const r = await analyse(base, img); if (shots[k] !== s) return;
+    const small = await shrink(source); if (shots[k] !== s) return;
+    s.url = small.toDataURL('image/jpeg', 0.7); draw();
+    const r = await analyse(base, small); small.width = small.height = 0; if (shots[k] !== s) return;
     const issues = r.error ? [r.error] : checkView(r, k);
     Object.assign(s, { busy: false, view: r.error ? null : r, ok: !r.error && !issues.some((i) => /closer|whole body/.test(i)), msg: issues[0] || 'Looks good' });
-  } catch (e) { console.warn('scan', e); Object.assign(s, { busy: false, ok: false, msg: 'This photo could not be read. Try another, or use a tape measure.' }); }
+  } catch (e) { console.warn('scan', e); Object.assign(s, { busy: false, ok: false, msg: e instanceof ScanTimeout ? 'The scan took too long. Try again, or use a tape measure.' : 'This photo could not be read. Try another, or use a tape measure.' }); }
   if (dlg.open && step === 'scan') draw();
 }
 function build() {
@@ -126,13 +132,12 @@ async function camera() {
   dlg.append(el); const v = $('video', el), say = $('p', el), man = $('.ghostman', el); v.srcObject = stream; man.innerHTML = guide('front'); say.textContent = 'Prop the phone up, tap start, then step back into the outline.';
   $('[data-stop]', el).onclick = stopCamera;
   $('[data-start]', el).onclick = async () => {
-    $('[data-start]', el).remove();
+    $('[data-start]', el).remove(); const frames = {};
     for (const k of ['front', 'side']) {
       man.innerHTML = guide(k); speak(k === 'front' ? 'Face the camera. Feet apart, arms out.' : 'Good. Now turn to your side, arms straight ahead.');
       for (let s = k === 'front' ? 10 : 7; s > 0; s--) { say.textContent = `${k === 'front' ? 'Face the camera, arms out' : 'Turn to your side, arms ahead'}: ${s}`; if (s <= 3) speak(String(s)); await new Promise((r) => setTimeout(r, 1000)); if (cancelled) return; }
-      const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext('2d').drawImage(v, 0, 0);
-      const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.92)); draft['blob' + k] = blob; el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 180);
+            try { frames[k] = await shrink(v); } catch { stopCamera(); draft.err = 'The camera did not give a picture. Try again, or choose two photos.'; return draw(); } el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 180);
     }
-    speak('Done.'); const { blobfront, blobside } = draft; delete draft.blobfront; delete draft.blobside; stopCamera(); await addShot('front', blobfront); await addShot('side', blobside);
+    speak('Done.'); stopCamera(); await addShot('front', frames.front); await addShot('side', frames.side);
   };
 }

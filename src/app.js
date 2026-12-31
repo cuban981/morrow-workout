@@ -7,23 +7,25 @@ import { sync, startSync } from './sync.js';
 import { bodies, profile, plan } from './me.js';
 import { MUSCLES, EQUIPMENT } from './data/exercises.js';
 import { POSES } from './body/poses.js';
-import { openSetup, savePlan } from './ui/setup.js';
+import { openSetup, savePlan, scanInterrupted } from './ui/setup.js';
 import { weekView, workoutView, caloriesView, mealsView, progressView, youView, sideView, deltaTable, startWorkout, swapItem, weekText } from './ui/views.js';
 import { $, $$, esc, toast } from './ui/kit.js';
 
 const BASE = import.meta.env.BASE_URL, main = $('#main'), IDS = Object.keys(MUSCLES);
 const ui = { muscle: 'chest', tab: 'main', equip: store.local('equip') || plan()?.equip || 'body', open: -1, move: null, mode: 'skin' };
 const app = { model: null, render, rest, setGoal(goal) { const pl = plan(); if (pl) savePlan(profile(), { ...pl, goal }); else openSetup({ ...ctx(), step: 'program' }); } };
-const ctx = () => ({ base: BASE, model: app.model, onDone: afterSetup });
+const ctx = () => ({ base: BASE, model: app.model, onDone: afterSetup, onOpen: () => { if (fig) fig.paused = true; }, onClose: () => { if (fig) fig.paused = false; } });
 let fig;
 
 const VIEWS = { body: bodyView, week: weekView, workout: workoutView, calories: caloriesView, meals: mealsView, progress: progressView, you: youView };
 const route = () => (VIEWS[location.hash.slice(1)] ? location.hash.slice(1) : 'body');
-let shown;
+let shown, loadFailed = false;
 function render() {
   const r = route(), same = shown === r, y = scrollY, f = document.activeElement?.id, open = same ? $$('details', main).map((d) => d.open) : null;
   main.onclick = main.oninput = null; document.body.dataset.view = r;
-  VIEWS[r](main, app);
+  // these pages need the body model, which arrives a moment after the page does
+  if (!app.model && profile() && ['calories', 'meals', 'progress', 'you'].includes(r)) main.innerHTML = `<p class="lead">${loadFailed ? 'This page needs the body model, which could not load. Check your connection and reload.' : 'Loading\u2026'}</p>`;
+  else VIEWS[r](main, app);
   if (open && r !== 'body') $$('details', main).forEach((d, i) => { if (open[i] != null) d.open = open[i]; });
   if (app.model) { sideView($('#side'), app); const b = bodies(app.model); $('.under').innerHTML = profile() ? `<h2>${b.pr.weeks}-week estimate</h2>${deltaTable(b)}` : ''; }
   $$('nav a, .me').forEach((a) => { if (a.hash === '#' + r || (r === 'workout' && a.hash === '#week')) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
@@ -115,11 +117,12 @@ sync.onChange(() => { if (route() === 'you' && !typing()) render(); });
 addEventListener('hashchange', () => { document.body.classList.remove('peek'); render(); });
 
 (async () => {
-  render(); startSync().catch((e) => console.warn('sync', e));
+  try { render(); } catch (e) { console.error(e); } startSync().catch((e) => console.warn('sync', e));
   try {
     app.model = await loadModel(BASE + 'assets/'); const f = new Figure($('#fig'), app.model); await f.init(BASE + 'assets/'); fig = app.fig = f;
     refreshBody(); f.select(f.groups.indexOf(ui.muscle)); if (f.reduced) f.auto = false; gestures($('#fig')); ctl(); render(); $('.loading').remove(); document.body.classList.add('ready');
-  } catch (e) { console.error(e); $('.loading').textContent = 'The 3D figure could not load on this device. The rest of the app still works.'; }
+    if (scanInterrupted() && profile()) openSetup({ ...ctx(), step: 'scan', err: 'Your phone reloaded the page while the camera was open. Take the photos in the Camera app first, then choose them here.' });
+  } catch (e) { console.error(e); loadFailed = true; render(); if ($('.loading')) $('.loading').textContent = 'The 3D figure could not load on this device. The rest of the app still works.'; }
   if (import.meta.env.PROD && 'serviceWorker' in navigator) navigator.serviceWorker.register(BASE + 'sw.js').catch(() => {});
 })();
 if (import.meta.env.DEV) window.morrow = { app, store, get fig() { return fig; } };

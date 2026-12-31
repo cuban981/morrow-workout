@@ -1,5 +1,5 @@
 // Offline support. Pages come from the network first; hashed and heavy files come from the cache first.
-const C = 'morrow-1';
+const C = 'morrow-2';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((k) => Promise.all(k.filter((n) => n !== C).map((n) => caches.delete(n)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', (e) => {

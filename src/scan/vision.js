@@ -1,29 +1,56 @@
-// On-device pose and outline detection. The model files are served by this app; the photo never leaves the browser.
-let ready;
+// Reads a photo on this device. The heavy work runs in a worker so the page stays responsive, and every step has a time limit.
+import * as local from './detect.js';
+const MAX = 960; // long side in pixels: plenty for an outline, light enough for a phone
+let engine, listeners = new Set(), progress = 0;
+const tell = (p) => { progress = p; for (const f of listeners) f(p); };
+export const onProgress = (f) => { listeners.add(f); f(progress); return () => listeners.delete(f); };
+export class ScanTimeout extends Error {}
+
+function startWorker(at) {
+  return new Promise((ok, no) => {
+    const w = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' }), jobs = new Map(); let n = 0, t, up = false;
+    const fail = (e) => { clearTimeout(t); w.terminate(); for (const j of jobs.values()) j.no(e); jobs.clear(); engine = null; no(e); };
+    const watch = (ms) => { clearTimeout(t); t = setTimeout(() => fail(new ScanTimeout('The scan took too long')), ms); }; // restarts whenever something moves
+    w.onerror = (e) => { e.preventDefault?.(); fail(new Error(e.message || 'worker')); };
+    w.onmessage = ({ data: d }) => {
+      if (d.progress != null) { tell(d.progress); if (!up) watch(45000); }
+      else if (d.ready) { up = true; clearTimeout(t); ok({ detect: (image) => new Promise((y, z) => { const id = ++n; jobs.set(id, { ok: y, no: z }); watch(30000); w.postMessage({ id, image }, [image.data.buffer]); }) }); }
+      else if (d.failed) fail(new Error(d.failed));
+      else { const j = jobs.get(d.id); jobs.delete(d.id); if (!jobs.size) clearTimeout(t); if (j) d.error ? j.no(new Error(d.error)) : j.ok(d.result); }
+    };
+    watch(45000); w.postMessage({ at });
+  });
+}
 export function loadVision(base) {
-  return (ready ||= (async () => {
-    const { PoseLandmarker } = await import('@mediapipe/tasks-vision');
-    const at = new URL(base + 'vision/', location.href).href;
-    const make = (delegate) => PoseLandmarker.createFromOptions({ wasmLoaderPath: at + 'vision_wasm_internal.js', wasmBinaryPath: at + 'vision_wasm_internal.wasm' },
-      { baseOptions: { modelAssetPath: at + 'pose_landmarker_lite.task', delegate }, runningMode: 'IMAGE', numPoses: 1, outputSegmentationMasks: true });
-    return make('CPU');
-  })().catch((e) => { ready = null; throw e; }));
+  const at = new URL(base + 'vision/', location.href).href;
+  return (engine ||= startWorker(at).catch(async (e) => {
+    if (e instanceof ScanTimeout) throw e;
+    console.warn('scan worker unavailable, using the page', e.message); // older browsers
+    await local.prepare(at, false, tell); return { detect: async (image) => local.detect(image) };
+  }).catch((e) => { engine = null; throw e; }));
 }
 
-export async function analyse(base, source) {
-  const pose = await loadVision(base);
-  const sw = source.videoWidth || source.naturalWidth || source.width, sh = source.videoHeight || source.naturalHeight || source.height;
-  const k = Math.min(1, 1100 / Math.max(sw, sh)), c = document.createElement('canvas'); c.width = Math.round(sw * k); c.height = Math.round(sh * k);
-  const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(source, 0, 0, c.width, c.height);
-  const r = pose.detect(c);
-  if (!r.landmarks.length) { r.close?.(); return { error: 'No person found. Use a plain background and good light.' }; }
-  const m = r.segmentationMasks[0], mask = Float32Array.from(m.getAsFloat32Array()), w = m.width, h = m.height;
-  const lm = r.landmarks[0].map((p) => ({ x: p.x * w, y: p.y * h, v: p.visibility }));
-  const tone = skinTone(g.getImageData(0, 0, c.width, c.height).data, c.width, c.height, lm, w, h);
-  r.close?.(); c.width = c.height = 0;
-  return { mask, w, h, lm, tone };
+// Shrinks a photo (file or camera frame) straight away, so the full-size picture is never kept in memory.
+export async function shrink(source) {
+  let el = source, url;
+  if (source instanceof Blob) {
+    url = URL.createObjectURL(source); el = new Image();
+    try { await new Promise((ok, no) => { const t = setTimeout(() => no(new Error('photo load timed out')), 20000); el.onload = () => { clearTimeout(t); ok(); }; el.onerror = () => { clearTimeout(t); no(new Error('photo could not be opened')); }; el.src = url; }); }
+    catch (e) { URL.revokeObjectURL(url); throw e; }
+  }
+  const sw = el.videoWidth || el.naturalWidth || el.width, sh = el.videoHeight || el.naturalHeight || el.height; if (!sw || !sh) throw new Error('empty picture');
+  const k = Math.min(1, MAX / Math.max(sw, sh)), c = document.createElement('canvas'); c.width = Math.round(sw * k); c.height = Math.round(sh * k);
+  c.getContext('2d', { willReadFrequently: true }).drawImage(el, 0, 0, c.width, c.height);
+  if (url) { el.src = ''; URL.revokeObjectURL(url); }
+  return c;
 }
 
+export async function analyse(base, canvas) {
+  const eng = await loadVision(base), { width: W, height: H } = canvas, px = canvas.getContext('2d', { willReadFrequently: true });
+  const r = await eng.detect(px.getImageData(0, 0, W, H));
+  if (!r) return { error: 'No person found. Use a plain background and good light.' };
+  return { ...r, tone: skinTone(px.getImageData(0, 0, W, H).data, W, H, r.lm, r.w, r.h) };
+}
 // Middle-of-the-road colour on the upper chest and forearms, used to tint the figure.
 function skinTone(d, W, H, lm, w, h) {
   const P = [[11, 12, 0.5, 0.1], [13, 15, 0.4, 0], [14, 16, 0.4, 0]], px = [];
