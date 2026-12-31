@@ -1,0 +1,32 @@
+# Morrow
+
+A workout web app built around a 3D figure of your own body. Tap a muscle to train it. Press and hold the figure to see an estimate of where your program could take you.
+
+- **Body scan**: a front and a side photo are read on the device (MediaPipe pose model, served by this app). Photos are never uploaded or stored. You can also type tape measurements.
+- **Projection**: average results for your size, experience, program and calorie target, shown on a stylised figure. It is an estimate, not a promise or medical advice.
+- **Program, exercises, meals, calories, progress**: a weekly plan, a workout logger with rest timer, meal builder and charts.
+- **iPhone and iPad**: one column on a phone, two on an upright iPad, three on a sideways iPad.
+
+## Run it
+```
+npm install
+npm run dev      # local
+npm test         # logic tests
+npm run build    # output in dist/
+```
+Pushing to `main` builds and publishes to GitHub Pages (Settings > Pages > Source: GitHub Actions).
+
+## Accounts and sync
+Accounts are optional and use Firebase Authentication and Cloud Firestore.
+1. Create a Firebase project, enable Email/password sign-in, and create a Firestore database in production mode.
+2. Publish the rules in `firestore.rules`. Each account can only read and write its own data.
+3. Register a web app and put its config in `src/config.js`. The config is an identifier, not a secret.
+
+Synced: profile and measurements, plan, look, workout logs, weigh-ins, meals. Not synced: scan photos.
+
+## Privacy
+Never commit photos or exported backups to this repository.
+
+## Credits
+Body mesh and shape targets: [MakeHuman](https://github.com/makehumancommunity/makehuman) assets, CC0 1.0. `tools/build_body.py` turns them into `public/assets`. Libraries: three.js (MIT), MediaPipe Tasks Vision and pose model (Apache 2.0), Firebase (Apache 2.0), Figtree (OFL).
+Average lean-mass gain in the projection follows [Benito et al. 2020](https://pmc.ncbi.nlm.nih.gov/articles/PMC7068252/). Resting energy uses Mifflin-St Jeor, and body fat uses the US Navy tape method.
