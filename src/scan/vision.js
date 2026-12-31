@@ -6,10 +6,11 @@ const tell = (p) => { progress = p; for (const f of listeners) f(p); };
 export const onProgress = (f) => { listeners.add(f); f(progress); return () => listeners.delete(f); };
 export class ScanTimeout extends Error {}
 
-function startWorker(at) {
+// Shared with the meal scan. `tell` hears download progress, `gone` hears that the worker stopped and must be started again.
+export function startWorker(w, at, tell, gone) {
   return new Promise((ok, no) => {
-    const w = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' }), jobs = new Map(); let n = 0, t, up = false;
-    const fail = (e) => { clearTimeout(t); w.terminate(); for (const j of jobs.values()) j.no(e); jobs.clear(); engine = null; no(e); };
+    const jobs = new Map(); let n = 0, t, up = false;
+    const fail = (e) => { clearTimeout(t); w.terminate(); for (const j of jobs.values()) j.no(e); jobs.clear(); gone(); no(e); };
     const watch = (ms) => { clearTimeout(t); t = setTimeout(() => fail(new ScanTimeout('The scan took too long')), ms); }; // restarts whenever something moves
     w.onerror = (e) => { e.preventDefault?.(); fail(new Error(e.message || 'worker')); };
     w.onmessage = ({ data: d }) => {
@@ -23,7 +24,7 @@ function startWorker(at) {
 }
 export function loadVision(base) {
   const at = new URL(base + 'vision/', location.href).href;
-  return (engine ||= startWorker(at).catch(async (e) => {
+  return (engine ||= startWorker(new Worker(new URL('./worker.js', import.meta.url), { type: 'module' }), at, tell, () => { engine = null; }).catch(async (e) => {
     if (e instanceof ScanTimeout) throw e;
     console.warn('scan worker unavailable, using the page', e.message); // older browsers
     await local.prepare(at, false, tell); return { detect: async (image) => local.detect(image) };

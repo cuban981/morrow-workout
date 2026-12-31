@@ -1,6 +1,6 @@
 // Runs the pose model on one small picture. Used inside the scan worker, or on the page if a worker can't start.
 let pose;
-async function download(url, onBytes) {
+export async function download(url, onBytes) {
   const r = await fetch(url); if (!r.ok) throw new Error('download ' + r.status);
   if (!r.body) { const b = new Uint8Array(await r.arrayBuffer()); onBytes(b.length); return b; }
   const parts = [], rd = r.body.getReader(); let n = 0;
