@@ -12,10 +12,13 @@ export function bodies(model) {
   const p = { ...STARTER, ...profile() }, pl = { ...STARTER_PLAN, ...plan() }, k = JSON.stringify([p, pl]);
   if (k === key) return last; key = k;
   const typical = model.typical(p), given = Object.fromEntries(MEASURES.concat('shoulders').filter((n) => p.m?.[n]).map((n) => [n, p.m[n]]));
-  const real = Object.keys(given).length >= 3, m = { ...typical.m, ...given };
-  const fit = real ? model.solve(m, p) : typical;
+  const real = Object.keys(given).length >= 3;
+  // A scan keeps the shape it found. Older scans only kept sizes, which are less certain than a tape.
+  const old = p.source === 'scan' && !p.shape, sigma = old ? 0.07 : p.source === 'scan' ? 0.03 : 0.02;
+  const fit = real ? model.fit({ ...p, girths: given, sigma, start: p.shape || null }) : typical;
+  const m = real ? { ...model.measure(model.shape(fit), p.sex, p.height), ...(old ? {} : given) } : typical.m;
   const now = model.shape(fit), sets = pl.sessions && weeklySets(pl.sessions), pr = project({ ...p, m }, pl, sets);
-  const later = model.solve(pr.m, { ...p, muscle: Math.min(1, fit.muscle + Math.max(0, pr.dLean) * 0.055), weight: fit.weight, start: fit.local });
+  const later = model.fit({ ...p, weight: pr.weight, girths: pr.m, sigma: 0.015, start: fit, muscle: Math.min(1, fit.muscle + Math.max(0, pr.dLean) * 0.055) });
   last = { p, pl, m, real, now, later: model.shape(later), pr, bf: bodyFat({ ...p, m }), defNow: definition(pr.bf0, p.sex, fit.muscle), defLater: definition(pr.bf1, p.sex, later.muscle), mass: model.mass(now, p.height), targets: targets({ ...p, m }, pl) };
   return last;
 }

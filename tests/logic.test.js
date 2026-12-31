@@ -6,7 +6,7 @@ import { POSES } from '../src/body/poses.js';
 import { MUSCLES, EQUIPMENT } from '../src/data/exercises.js';
 import { buildPlan, weeklySets } from '../src/logic/plan.js';
 import { project, targets, bodyFat, GOALS } from '../src/logic/nutrition.js';
-import { ellipse, span, extent } from '../src/scan/measure.js';
+import { reach } from '../src/scan/measure.js';
 
 const dir = new URL('../public/assets/', import.meta.url), bin = fs.readFileSync(new URL('body.bin', dir));
 const model = new BodyModel(JSON.parse(fs.readFileSync(new URL('body.json', dir))), bin.buffer.slice(bin.byteOffset, bin.byteOffset + bin.length));
@@ -14,7 +14,7 @@ const man = { sex: 'male', age: 34, height: 178, weight: 89, activity: 'some', l
 const woman = { sex: 'female', age: 30, height: 165, weight: 66, activity: 'some', level: 'new', m: { neck: 32, chest: 92, waist: 75, hips: 101, arm: 28.5, thigh: 58, calf: 36.5 } };
 
 test('figure matches the measurements it is given', () => {
-  for (const p of [man, woman]) { const got = model.measure(model.shape(model.solve(p.m, p)), p.sex, p.height); for (const k in p.m) assert.ok(Math.abs(got[k] - p.m[k]) < p.m[k] * 0.02, `${p.sex} ${k}: ${got[k]} vs ${p.m[k]}`); }
+  for (const p of [man, woman]) { const got = model.measure(model.shape(model.fit({ ...p, girths: p.m })), p.sex, p.height); for (const k in p.m) assert.ok(Math.abs(got[k] - p.m[k]) < p.m[k] * 0.035, `${p.sex} ${k}: ${got[k]} vs ${p.m[k]}`); }
 });
 test('typical body weighs what the person weighs', () => { for (const w of [60, 80, 105]) { const t = model.typical({ sex: 'male', height: 178, weight: w }); assert.ok(Math.abs(model.mass(model.shape(t), 178) - w) < 3, `${w}`); } });
 test('projection moves the right way and stays realistic', () => {
@@ -29,4 +29,17 @@ test('every plan is complete and every move exists', () => {
   for (const m of Object.values(MUSCLES)) for (const e of [...m.warm, ...m.stretch, ...m.body, ...m.db, ...m.gym]) assert.ok(POSES[e.move], e.move);
   for (const days of [2, 3, 4, 5, 6]) for (const equip of Object.keys(EQUIPMENT)) for (const goal of Object.keys(GOALS)) { const p = buildPlan({ days, equip, goal, focus: ['chest', 'calves'] }); assert.equal(p.length, days); for (const s of p) { assert.equal(new Set(s.items.map((i) => i.name + i.group)).size, s.items.length, `${s.name} ${equip} repeats`); for (const i of s.items) assert.ok(i.reps && i.sets, JSON.stringify(i)); } }
 });
-test('silhouette helpers', () => { const w = 100, h = 200, mask = new Float32Array(w * h); for (let y = 20; y < 180; y++) for (let x = 30; x < 70; x++) mask[y * w + x] = 1; const v = { mask, w, h }; assert.deepEqual(extent(v), [20, 180]); assert.ok(Math.abs(span(v, { x: 50, y: 100 }, 1, 0) - 40) < 1.1); assert.ok(Math.abs(ellipse(10, 10) - Math.PI * 10) < 1e-6); });
+test('silhouette helpers', () => { const w = 100, h = 200, mask = new Float32Array(w * h); for (let y = 20; y < 180; y++) for (let x = 30; x < 70; x++) mask[y * w + x] = 1; const v = { mask, w, h }; assert.ok(Math.abs(reach(v, { x: 50, y: 100 }, 1, 0) + reach(v, { x: 50, y: 100 }, -1, 0) - 40) < 1.1); });
+test('bad readings cannot distort the figure', () => {
+  const p = { sex: 'male', height: 180, weight: 90 }, base = model.typical(p).m;
+  for (const bad of [{ thigh: base.thigh * 1.35 }, { chest: base.chest * 1.3 }, { neck: base.neck * 1.6 }, { waist: base.waist * 0.7 }]) {
+    const f = model.fit({ ...p, girths: { ...base, ...bad }, sigma: 0.04 }), got = model.measure(model.shape(f), p.sex, p.height), k = Object.keys(bad)[0];
+    assert.ok(Math.abs(got[k] / base[k] - 1) < 0.12, `${k} ${got[k]} from ${base[k]}`); assert.ok(Math.abs(model.mass(model.shape(f), p.height) / p.weight - 1) < 0.08, k); for (const v of Object.values(f.local)) assert.ok(Math.abs(v) <= 1.3);
+  }
+});
+test('an outline finds the body it came from, through shorts, a covering arm and a turned side view', () => {
+  const truth = { sex: 'male', muscle: 0.4, weight: 0.72, local: { waist: 0.5, torsoW: 0.4, thigh: -0.3 } }, height = 176, P = model.shape(truth), [lo, hi] = model.extent(P), cm = height / (hi - lo), weight = model.mass(P, height), outline = [], yaw = 0.4;
+  for (const [seg, fs] of [['torso', [0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1]], ['thigh', [0.3, 0.5, 0.7, 0.88]], ['shin', [0.2, 0.3, 0.5]]]) for (const f of fs) { const c = model.cut(P, model.levelY(P, seg, f), seg !== 'torso', yaw), shorts = (seg === 'thigh' && f < 0.8) || (seg === 'torso' && f > 0.85), arm = seg === 'torso' && f < 0.6; outline.push({ seg, f, yaw, w: c[0] * cm * (shorts ? 1.18 : 1), over: shorts ? 0.12 : 0, d: c[1] * cm * (arm ? 1.3 : shorts ? 1.15 : 1), overD: arm ? 0.06 : shorts ? 0.12 : 0 }); }
+  const got = model.measure(model.shape(model.fit({ sex: 'male', height, weight, outline })), 'male', height), want = model.measure(P, 'male', height);
+  for (const k of ['chest', 'waist', 'hips', 'thigh', 'calf']) assert.ok(Math.abs(got[k] / want[k] - 1) < (k === 'thigh' ? 0.08 : 0.05), `${k} ${got[k]} vs ${want[k]}`);
+});

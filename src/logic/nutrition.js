@@ -17,18 +17,19 @@ export function targets(p, plan) {
   const protein = Math.round(clamp(lean * 2.3, p.weight * 1.4, p.weight * 2.2)), fat = Math.round((kcal * 0.28) / 9);
   return { tdee: Math.round(tdee), kcal, protein, fat, carbs: Math.max(0, Math.round((kcal - protein * 4 - fat * 9) / 4)), floored: kcal === floor };
 }
-// US Navy tape method; falls back to a BMI-based estimate when a girth is missing.
+// US Navy tape method blended with a BMI-based estimate, or the latter alone when a girth is missing.
 export function bodyFat({ sex, height, weight, age = 30, m = {} }) {
-  let bf;
+  const bmi = 1.2 * (weight / (height / 100) ** 2) + 0.23 * age - (sex === 'female' ? 5.4 : 16.2); let bf;
   if (m.neck && m.waist && (sex !== 'female' || m.hips)) {
     const L = Math.log10;
     bf = sex === 'female' ? 495 / (1.29579 - 0.35004 * L(m.waist + m.hips - m.neck) + 0.221 * L(height)) - 450 : 495 / (1.0324 - 0.19077 * L(m.waist - m.neck) + 0.15456 * L(height)) - 450;
   }
-  if (!Number.isFinite(bf)) bf = 1.2 * (weight / (height / 100) ** 2) + 0.23 * age - (sex === 'female' ? 5.4 : 16.2);
+  // Neck and waist readings a little off swing the tape method a lot, so it is steadied by the height and weight estimate.
+  bf = Number.isFinite(bf) ? clamp(bf * 0.7 + bmi * 0.3, bmi - 9, bmi + 9) : bmi;
   return clamp(bf, sex === 'female' ? 11 : 4, 60);
 }
 // How clearly muscle shows, 0..1
-export const definition = (bf, sex, muscle = 0.5) => clamp((((sex === 'female' ? 36 : 28) - bf) / (sex === 'female' ? 20 : 19)) * (0.75 + muscle * 0.45), 0.06, 1);
+export const definition = (bf, sex, muscle = 0.5) => clamp((((sex === 'female' ? 33 : 25) - bf) / (sex === 'female' ? 18 : 17)) * (0.75 + muscle * 0.45), 0.06, 1);
 
 // Projection. Lean gain is anchored to a pooled mean of about 1.5 kg over about 10 weeks for men who lift
 // (Benito et al. 2020, PMC7068252). Women are scaled by typical lean mass. Gains slow with time and experience.

@@ -108,7 +108,7 @@ let bodyKey;
 function refreshBody() {
   if (!fig) return; const b = bodies(app.model), look = store.get('look');
   if (bodyKey !== b) { bodyKey = b; fig.setBodies(b.now, b.later, b.p.sex, b.defNow, b.defLater); }
-  fig.setLook({ skin: look.skin || '#c08a64', hair: look.hair || '#17120f', hairOn: look.hairOn });
+  fig.setLook({ skin: look.skin || '#c08a64', hair: look.hair || '#17120f', hairStyle: look.hairStyle || (look.hairOn === false ? 'none' : 'short'), beard: look.beard || 'none' });
   $('#hold span').textContent = `to see your ${b.pr.weeks}-week estimate`;
 }
 let queued; const typing = () => /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName) && main.contains(document.activeElement);

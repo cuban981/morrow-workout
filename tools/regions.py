@@ -71,8 +71,8 @@ def paint(pos, W):
     top = .95 - .85 * np.clip((1.45 - x), 0, 1.6)    # inguinal line
     front = th & (y < top + .55 * np.clip(x - 1.2, 0, 1)) & (ph > -75) & (ph < 105)
     knee = -2.72
-    put(front & (ph > 28) & (y > knee + .15), 'quads', ph * .16 + y * 1.2)
-    put(front & (ph <= 28) & (ph > -26) & (y > knee + .42), 'quads', ph * .16)
+    put(front & (ph > 28) & (y > knee + .1 + ((ph - 56) / 30) ** 2 * .22), 'quads', ph * .16 + y * 1.2)
+    put(front & (ph <= 28) & (ph > -26) & (y > knee + .36 + ((ph - 2) / 28) ** 2 * .3), 'quads', ph * .16)
     tear = ((ph + 42) / 44) ** 2 + ((y + 2.05) / .86) ** 2 < 1
     put(th & tear, 'quads', ph * .16 - y * 1.5)
     add = th & (y < top) & (ph <= -26) & (ph > -125) & (bid == 0)
@@ -89,10 +89,10 @@ def paint(pos, W):
     back = (np.abs(ph) > 78)
     low = np.interp(np.abs(np.abs(ph) - 180), [0, 100], [-5.35, -5.0])
     put(c & (y > -6.75), 'none', ph * .15)
-    put(c & (y > -6.5) & (np.abs(ph) > 60), 'calves', ph * .15)
+    put(c & (y > -6.55 + .9 * np.clip((112 - np.abs(ph)) / 50, 0, 1) ** 2) & (np.abs(ph) > 60), 'calves', ph * .15)
     put(c & back & (y > low) & ((ph > 0) & (ph < mid)), 'calves', ph * .17)
     put(c & back & (y > low - .2) & ((ph < 0) | (ph >= mid)), 'calves', ph * .17)
-    put(c & (ph > 8) & (ph <= 60) & (y > -6.2), 'calves', ph * .16)
+    put(c & (ph > 8 + 9 * np.clip(-4.6 - y, 0, 2)) & (ph <= 60) & (y > -6.45 + ((ph - 46) / 34) ** 2 * 1.3) & (y < -3.52 - ((ph - 36) / 28) ** 2 * .25), 'calves', ph * .16)
     y = y0
     # --- arms ---
     A, E, H = (1.86,5.61,.18), (3.52,3.71,.16), (4.87,2.42,2.08)
@@ -109,9 +109,9 @@ def paint(pos, W):
     for lo, hi in ((-200, 45), (45, 125), (125, 400)):
         put(sh & (a > lo) & (a <= hi), 'shoulders', a * .13 * (1 + 0 * t))
     t2, b, r2 = limb(p, E, H); Fm = (W['farm'] >= .5) & (W['hand'] < .5)
-    put(Fm & (t2 < .74) & (t2 > .0), 'forearms', b * .17)
-    put(Fm & (t2 < .7) & (t2 > -.05) & (b > 10) & (b < 100), 'forearms', b * .17)
-    put(Fm & (t2 < .66) & (t2 > .02) & ((b < -110) | (b > 170)), 'forearms', b * .17)
+    ft = .74 - .16 * (.5 + .5 * np.cos(np.radians(b * 3))); put(Fm & (t2 < ft) & (t2 > .0), 'forearms', b * .17)
+    put(Fm & (t2 < .72 - ((b - 55) / 45) ** 2 * .16) & (t2 > -.05) & (b > 10) & (b < 100), 'forearms', b * .17)
+    put(Fm & (t2 < ft - .05) & (t2 > .02) & ((b < -110) | (b > 170)), 'forearms', b * .17)
     return bid, s, bellies, dict(ph=ph, top=top)
 
 def underwear(pos, W):
@@ -119,11 +119,11 @@ def underwear(pos, W):
     leg = W['thigh'] + W['shin'] + W['foot']; arm = W['uarm'] + W['farm'] + W['hand']
     hem = -.75 + .3 * (x - 1.1)
     wb = np.interp(z, [-1, 1], [1.72, 1.42])
-    low = (y < wb) & (y > hem) & (arm < .5)
-    band = low & (y > wb - .3)
+    low = (y < wb + .5) & (y > hem) & (arm < .5)      # the waistline itself is cut in the shader, so it stays straight on every body
+    band = low & False
     # sports top
     neckline = np.interp(x, [0, .55, .8, 1.15, 1.3], [4.95, 5.15, 6.5, 6.5, 5.3]); neckline = np.where(z < 0, np.interp(x, [0, .5, .8, 1.15, 1.35], [5.3, 5.5, 6.5, 6.5, 5.3]), neckline)
     arm_o = np.interp(y, [4.6, 5.0, 5.5, 6.5], [9, 1.62, 1.25, 1.15])
-    top = (y > 3.75) & (y < neckline) & (x < arm_o) & (arm < .5)
-    tband = top & (y < 4.0)
+    top = (y > 3.35) & (y < neckline) & (x < arm_o) & (arm < .5)
+    tband = top & False
     return low, band, top, tband

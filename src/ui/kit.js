@@ -34,3 +34,5 @@ export function lineChart(host, points, fmt, label) {
   const show = (e) => { const x = e.clientX - svg.getBoundingClientRect().left, p = points.reduce((a, b) => (Math.abs(X(b.x) - x) < Math.abs(X(a.x) - x) ? b : a)); cross.setAttribute('visibility', 'visible'); const [l, c] = cross.children; l.setAttribute('x1', X(p.x)); l.setAttribute('x2', X(p.x)); c.setAttribute('cx', X(p.x)); c.setAttribute('cy', Y(p.y)); out.textContent = `${niceDate(p.x)}: ${fmt(p.y)}`; };
   svg.addEventListener('pointermove', show); svg.addEventListener('pointerdown', show); svg.addEventListener('pointerleave', () => { cross.setAttribute('visibility', 'hidden'); out.textContent = ''; });
 }
+
+export const HAIRSTYLES = [['none', 'Shaved'], ['buzz', 'Buzz'], ['short', 'Short'], ['curly', 'Curly'], ['afro', 'Afro']], BEARDS = [['none', 'None'], ['stubble', 'Stubble'], ['full', 'Full']];

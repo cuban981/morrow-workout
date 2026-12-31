@@ -1,6 +1,5 @@
 // Parametric body: turns measurements into a mesh. Pure maths, no rendering, runs in Node for tests.
 export const MEASURES = ['neck', 'chest', 'waist', 'hips', 'arm', 'thigh', 'calf'];
-const LOCAL = { neck: 'neck-circ', chest: 'bust-circ', waist: 'waist-circ', hips: 'hips-circ', arm: 'upperarm-circ', thigh: 'thigh-circ', calf: 'calf-circ', shoulders: 'shoulder-dist' };
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const TYPES = { uint8: Uint8Array, uint16: Uint16Array, int16: Int16Array, float32: Float32Array };
 
@@ -39,14 +38,13 @@ export class BodyModel {
     else for (let i = 0; i < q.length; i++) P[i] += q[i] * s;
   }
 
-  // p: {sex, muscle 0..1, weight 0..1, local:{neck..: -1.6..1.6}, extra:{'delts:incr':0..1}}
+  // p: {sex, muscle 0..1, weight 0..1 (a little past either end is fine), local: {waist: -1.3..1.3, ...}}
   shape(p) {
     const P = new Float32Array(this.a['base:' + p.sex]);
     const tri = (v) => ({ min: Math.max(0, 1 - 2 * v), ave: 1 - Math.abs(2 * v - 1), max: Math.max(0, 2 * v - 1) });
-    const m = tri(clamp(p.muscle, 0, 1)), w = tri(clamp(p.weight, 0, 1));
+    const m = tri(clamp(p.muscle, 0, 1)), w = tri(p.weight);
     for (const a in m) for (const b in w) this.#addTarget(P, `${p.sex}:${a}:${b}`, m[a] * w[b]);
-    for (const [k, v] of Object.entries(p.local || {})) this.#addTarget(P, `${LOCAL[k]}:${v < 0 ? 'decr' : 'incr'}`, Math.abs(v));
-    for (const [k, v] of Object.entries(p.extra || {})) this.#addTarget(P, k, v);
+    for (const [k, v] of Object.entries(p.local || {})) this.#addTarget(P, `${k}:${v < 0 ? 'decr' : 'incr'}`, Math.abs(v));
     return P;
   }
 
@@ -109,49 +107,75 @@ export class BodyModel {
 
   // A typical body for someone's height and weight, used until real measurements exist.
   typical({ sex, height, weight }) {
-    let a = -1, b = 2.6; // past either end of the base shapes, every girth grows or shrinks together
-    const at = (t) => { const k = t > 1 ? (t - 1) * 1.6 : t < 0 ? t * 1.4 : 0; return { sex, muscle: 0.5 - clamp(t - 0.35, 0, 0.65) * 0.6, weight: clamp(t, 0, 1), local: Object.fromEntries(MEASURES.map((n) => [n, k])) }; };
+    let a = -0.35, b = 1.6; const at = (t) => ({ sex, muscle: 0.5 - clamp(t - 0.35, 0, 0.65) * 0.45, weight: t, local: {} });
     for (let i = 0; i < 11; i++) { const c = (a + b) / 2; if (this.mass(this.shape(at(c)), height) > weight) b = c; else a = c; }
     const p = at((a + b) / 2); return { ...p, m: this.measure(this.shape(p), sex, height) };
   }
 
-  // Finds the shape whose girths match `target` (cm). `start` keeps a person's own proportions when projecting.
-  solve(target, { sex, height, muscle = 0.5, weight = 0.5, extra = {}, start = null }) {
-    const p = { sex, muscle, weight, extra, local: { ...(start || {}) } };
-    const keys = [...MEASURES, 'shoulders'].filter((k) => target[k] > 0);
-    // Overall build first: search muscle and heaviness together, or heaviness alone when `start` is given.
-    const cost = (m, w) => {
-      const g = this.measure(this.shape({ ...p, muscle: m, weight: w }), sex, height);
-      return keys.reduce((s, k) => s + (k === 'shoulders' ? 0 : ((g[k] - target[k]) / target[k]) ** 2 * (k === 'waist' ? 2 : 1)), 0) + (start ? 0 : 0.004 * (m - 0.5) ** 2);
-    };
-    let best = [cost(p.muscle, p.weight), p.muscle, p.weight];
-    for (let step = 0.25; step > 0.03; step /= 2) {
-      for (let i = 0; i < 8; i++) {
-        const [, m, w] = best;
-        const next = (start ? [[0, 1], [0, -1]] : [[0, 1], [0, -1], [1, 0], [-1, 0], [1, 1], [-1, -1], [1, -1], [-1, 1]])
-          .map(([a, b]) => [clamp(m + a * step, 0, 1), clamp(w + b * step, 0, 1)]).map(([a, b]) => [cost(a, b), a, b])
-          .reduce((x, y) => (y[0] < x[0] ? y : x), best);
-        if (next === best) break;
-        best = next;
+  // Width and depth of a level cut, in model units. yaw: how far the depth picture is from a true side view.
+  cut(P, y, leg, yaw = 0) {
+    const F = this.#band(y), cy = Math.cos(yaw), sy = Math.sin(yaw); let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+    for (let t = 0; t < F.length; t += 3) {
+      const o = [F[t] * 3, F[t + 1] * 3, F[t + 2] * 3]; if (leg && P[o[0]] < 0) continue;
+      for (let k = 0; k < 3; k++) {
+        const a = o[k], b = o[(k + 1) % 3], ya = P[a + 1] - y, yb = P[b + 1] - y; if (ya > 0 === yb > 0) continue;
+        const s = ya / (ya - yb), x = P[a] + (P[b] - P[a]) * s, z = P[a + 2] + (P[b + 2] - P[a + 2]) * s;
+        if (x < x0) x0 = x; if (x > x1) x1 = x; const q = z * cy + x * sy; if (q < z0) z0 = q; if (q > z1) z1 = q;
       }
     }
-    [, p.muscle, p.weight] = best;
-    const [lo, hi] = this.extent(this.shape(p)); let cm = height / (hi - lo);
-    for (let pass = 0; pass < 7; pass++) {
-      let worst = 0;
-      const P = this.shape(p); { const [l, h] = this.extent(P); cm = height / (h - l); }
-      for (const k of keys) {
-        const at = (v) => this.measureOne(this.shape({ ...p, local: { ...p.local, [k]: v } }), k, sex, cm);
-        const v0 = p.local[k] || 0, m0 = at(v0), e = target[k] - m0;
-        worst = Math.max(worst, Math.abs(e) / target[k]);
-        if (Math.abs(e) < target[k] * 0.002) continue;
-        const v1 = v0 + Math.sign(e) * 0.25, g = (at(v1) - m0) / (v1 - v0);
-        if (g > 1e-3) p.local[k] = clamp(v0 + clamp(e / g, -0.8, 0.8), -2.2, 2.2);
-      }
-      if (worst < 0.004) break;
-    }
-    return p;
+    return x1 > x0 ? [x1 - x0, z1 - z0] : [0, 0];
   }
+  // Trunk triangles near a height. Bands are wide enough to hold for any shape.
+  #bands = new Map();
+  #band(y) {
+    const k = Math.round(y * 2); if (this.#bands.has(k)) return this.#bands.get(k);
+    const F = this.parts.trunk, B = this.a['base:male'], out = [];
+    for (let t = 0; t < F.length; t += 3) if ([0, 1, 2].some((j) => Math.abs(B[F[t + j] * 3 + 1] - k / 2) < 2.2)) out.push(F[t], F[t + 1], F[t + 2]);
+    this.#bands.set(k, Uint16Array.from(out)); return this.#bands.get(k);
+  }
+  levelY(P, seg, f) {
+    const [a, b] = { torso: ['uarmL', 'thighL'], thigh: ['thighL', 'shinL'], shin: ['shinL', 'footL'], neck: ['neck', 'head'] }[seg], ya = this.bone(P, a)[1], yb = this.bone(P, b)[1];
+    return ya + (yb - ya) * f;
+  }
+
+  // Finds the most natural body that explains the evidence. Every control starts from a typical person of this height
+  // and weight and only moves as far as the evidence supports, so one bad reading cannot distort the figure.
+  // girths: {waist: cm}, outline: [{seg, f, w?, d?, over?}] in cm, sigma: trust in girths as a fraction.
+  fit({ sex, height, weight, girths = {}, sigma = 0.02, sigmas = {}, outline = [], start = null, muscle = null }) {
+    const base = start || this.typical({ sex, height, weight }), names = Object.keys(SPREAD).filter((k) => k !== 'bust' || sex === 'female');
+    const mu = [muscle ?? base.muscle, base.weight, ...names.map((k) => base.local[k] || 0)], sd = [start ? 0.05 : 0.22, start ? 0.35 : 0.3, ...names.map((k) => SPREAD[k])];
+    const nuis = outline.length ? 2 : 0; for (let i = 0; i < nuis; i++) { mu.push(0); sd.push(0.05); } // each photo may be a little off in scale
+    const unpack = (v) => ({ sex, muscle: v[0], weight: v[1], local: Object.fromEntries(names.map((k, i) => [k, v[2 + i]])) });
+    const keys = Object.keys(girths).filter((k) => girths[k] > 0), n = mu.length;
+    const see = (v) => { // residuals in units of their expected error, plus how to treat each
+      const p = unpack(v), P = this.shape(p), [lo, hi] = this.extent(P), cm = height / (hi - lo), r = [];
+      r.push([(this.mass(P, height) / weight - 1) / 0.03, 0]);
+      for (const k of keys) r.push([Math.log(this.measureOne(P, k, sex, cm) / girths[k]) / (sigmas[k] || (k === 'shoulders' ? Math.max(sigma, 0.04) : sigma)), 0]);
+      for (const o of outline) {
+        const c = this.cut(P, this.levelY(P, o.seg, o.f), o.seg !== 'torso', o.yaw);
+        if (o.w) r.push([(Math.log((c[0] * cm) / o.w) + v[n - 2]) / 0.045, o.over || 0]); if (o.d) r.push([(Math.log((c[1] * cm) / o.d) + v[n - 1]) / 0.05, o.overD || 0]);
+      }
+      return r;
+    };
+    let v = [...mu], r0 = see(v);
+    for (let it = 0; it < 9; it++) {
+      const J = mu.map((_, i) => { const h = i < 2 ? 0.06 : 0.12, q = [...v]; q[i] += h; return see(q).map((x, j) => (x[0] - r0[j][0]) / h); });
+      const W = r0.map(([e, over], j) => (1 / (1 + (e / 2.2) ** 2)) * (over && e < 0 ? over : 1)); // clothes and arms only ever add width
+      const A = mu.map((_, a) => mu.map((_, b) => { let s = a === b ? 1 / sd[a] ** 2 : 0; for (let j = 0; j < W.length; j++) s += J[a][j] * J[b][j] * W[j]; return s; }));
+      const g = mu.map((m, a) => { let s = (v[a] - m) / sd[a] ** 2; for (let j = 0; j < W.length; j++) s += J[a][j] * r0[j][0] * W[j]; return -s; });
+      const d = linsolve(A, g), step = Math.min(1, 0.6 / Math.max(...d.map(Math.abs)));
+      v = v.map((x, i) => (i === 0 ? clamp(x + d[i] * step, 0, 1) : i === 1 ? clamp(x + d[i] * step, -0.4, 1.7) : clamp(x + d[i] * step, -1.3, 1.3))); r0 = see(v);
+      if (Math.max(...d.map(Math.abs)) < 0.01) break;
+    }
+    return { ...unpack(v), misfit: r0 };
+  }
+}
+// How far each local control may roam from typical (one standard deviation).
+const SPREAD = { neck: 0.4, shoulders: 0.4, torsoW: 0.35, torsoD: 0.35, vshape: 0.3, waist: 0.45, belly: 0.25, hipW: 0.35, hipD: 0.35, butt: 0.35, bust: 0.35, pecs: 0.3, thigh: 0.4, thighFat: 0.35, calf: 0.4, calfFat: 0.4, arm: 0.45, armFat: 0.4, forearm: 0.4 };
+function linsolve(A, b) {
+  const n = b.length, M = A.map((r, i) => [...r, b[i]]);
+  for (let i = 0; i < n; i++) { let p = i; for (let k = i + 1; k < n; k++) if (Math.abs(M[k][i]) > Math.abs(M[p][i])) p = k; [M[i], M[p]] = [M[p], M[i]]; for (let k = i + 1; k < n; k++) { const f = M[k][i] / M[i][i]; for (let j = i; j <= n; j++) M[k][j] -= f * M[i][j]; } }
+  const x = Array(n).fill(0); for (let i = n - 1; i >= 0; i--) { let s = M[i][n]; for (let j = i + 1; j < n; j++) s -= M[i][j] * x[j]; x[i] = s / M[i][i]; } return x;
 }
 
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -169,6 +193,6 @@ export function hull(p) {
 }
 
 export async function loadModel(base) {
-  const [meta, bin] = await Promise.all([fetch(base + 'body.json').then((r) => r.json()), fetch(base + 'body.bin').then((r) => r.arrayBuffer())]);
+  const [meta, bin] = await Promise.all([fetch(base + 'body.json?3').then((r) => r.json()), fetch(base + 'body.bin?3').then((r) => r.arrayBuffer())]);
   return new BodyModel(meta, bin);
 }

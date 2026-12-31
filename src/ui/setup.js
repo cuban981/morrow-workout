@@ -6,7 +6,7 @@ import { EQUIPMENT, MUSCLES } from '../data/exercises.js';
 import { buildPlan } from '../logic/plan.js';
 import { analyse, loadVision, onProgress, shrink, ScanTimeout } from '../scan/vision.js';
 import { measureScan, checkView } from '../scan/measure.js';
-import { $, $$, chips, field, num, metric, LEN, MASS, esc, toast } from './kit.js';
+import { $, $$, chips, field, num, metric, LEN, MASS, esc, toast, HAIRSTYLES, BEARDS } from './kit.js';
 
 const SITES = { neck: ['Neck', 'Just below the Adam\u2019s apple'], chest: ['Chest', 'Around the fullest part'], waist: ['Waist', ''], hips: ['Hips', 'Around the widest part'], arm: ['Upper arm', 'Relaxed, halfway down'], thigh: ['Thigh', 'A hand below the crotch'], calf: ['Calf', 'The widest part'] };
 const RANGE = { neck: [22, 65], chest: [55, 190], waist: [45, 200], hips: [55, 200], arm: [14, 70], thigh: [28, 110], calf: [18, 70] };
@@ -22,6 +22,7 @@ export function openSetup(opts) {
   dlg = $('#sheet'); draw(); dlg.showModal(); opts.onOpen?.();
   dlg.onclose = () => { shots = {}; resume(false); offProgress?.(); stopCamera(); dlg.innerHTML = ''; opts.onClose?.(); };
 }
+const look = () => store.get('look') || {};
 const head = (t, sub) => `<header class="sheet-head"><div><h2>${t}</h2>${sub ? `<p>${sub}</p>` : ''}</div><button type="button" class="icon" data-x aria-label="Close">\u2715</button></header>`;
 
 function draw() {
@@ -42,15 +43,16 @@ function draw() {
       ${chips('weeks', [8, 12, 16, 24].map((w) => [w, w + ' weeks']), pl.weeks, 'Projection length')}
       <fieldset class="chips"><legend>Extra attention (up to 2)</legend>${Object.entries(MUSCLES).map(([k, m]) => `<label><input type="checkbox" name="focus" value="${k}" ${pl.focus.includes(k) ? 'checked' : ''}><span>${m.name}</span></label>`).join('')}</fieldset>
       <footer>${draft.fresh ? '<button type="button" class="ghost" data-go="you">Back</button>' : ''}<button class="primary">${draft.fresh ? 'Next: scan your body' : 'Save program'}</button></footer>`,
-    scan: () => `${head('Scan your body', 'Two photos in underwear or snug shorts. They are read on this device, never uploaded, and forgotten when you close this.')}
-      <div class="shots">${['front', 'side'].map((k) => { const s = shots[k]; return `<div class="shot ${s?.ok ? 'ok' : ''}">${s?.url ? `<img src="${s.url}" alt="Your ${k} photo">` : guide(k)}<strong>${k === 'front' ? 'Front' : 'Side'}</strong><span>${s?.busy ? '<span data-load>Reading your photo\u2026</span>' : s?.msg ? esc(s.msg) : k === 'front' ? 'Feet apart, arms out like an A' : 'Side-on, arms straight ahead'}</span><label class="ghost btn" ${s?.busy ? 'hidden' : ''}>${s?.url ? 'Choose another' : 'Choose photo'}<input type="file" accept="image/*" data-shot="${k}" hidden></label></div>`; }).join('')}</div>
+    scan: () => `${head('Scan your body', 'Two photos in underwear or snug shorts. A mirror selfie is fine. They are read on this device, never uploaded, and forgotten when you close this.')}
+      <div class="shots">${['front', 'side'].map((k) => { const s = shots[k]; return `<div class="shot ${s?.ok ? 'ok' : ''}">${s?.url ? `<img src="${s.url}" alt="Your ${k} photo">` : guide(k)}<strong>${k === 'front' ? 'Front' : 'Side'}</strong><span>${s?.busy ? '<span data-load>Reading your photo\u2026</span>' : s?.msg ? esc(s.msg) : k === 'front' ? 'Feet apart, arms a little out' : 'Turn fully side-on'}</span><label class="ghost btn" ${s?.busy ? 'hidden' : ''}>${s?.url ? 'Choose another' : 'Choose photo'}<input type="file" accept="image/*" data-shot="${k}" hidden></label></div>`; }).join('')}</div>
       ${navigator.mediaDevices?.getUserMedia && isSecureContext ? '<button type="button" class="ghost wide" data-cam>Take both with a timer</button>' : ''}
-      <ul class="tips"><li>Prop the phone upright at waist height, about 8 feet (2.5 m) away.</li><li>Use a plain wall and even light, with your whole body in view.</li><li>Keep the phone in the same place for both photos.</li></ul>
+      <ul class="tips"><li>Best result: phone propped at waist height, about 8 feet (2.5 m) away. In a mirror, hold the phone up by your face.</li><li>Keep your whole body in view, head to feet, in good light.</li><li>Loose shorts hide your hips and thighs, so go snug if you can.</li></ul>
       <p class="err" role="alert">${esc(draft.err || '')}</p>
       <footer><button type="button" class="ghost" data-go="measure">Use a tape measure</button><button class="primary" ${shots.front?.ok && shots.side?.ok ? '' : 'disabled'}>Build my figure</button></footer>`,
     measure: () => `${head(scanNote ? 'Check your measurements' : 'Your measurements', scanNote ? 'Photo measurements are estimates. Correct any you know from a tape.' : 'Fill in what you can. Waist, chest, hips and arm matter most.')}
       ${scanNote?.length ? `<ul class="warn">${scanNote.map((w) => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}
       <div class="grid2">${Object.entries(SITES).map(([k, [n, h]]) => `<div>${field('m-' + k, n, p.m[k] ? (p.m[k] * L.k).toFixed(1) : '', L.u)}<small class="hint">${k === 'waist' ? (p.sex === 'female' ? 'At the narrowest point' : 'Level with your navel') : h}</small></div>`).join('')}</div>
+      ${scanNote ? chips('hs', HAIRSTYLES, look().hairStyle || 'short', 'Your hair') + chips('bd', BEARDS, look().beard || 'none', 'Your beard') : ''}
       <p class="err" role="alert"></p><footer><button type="button" class="ghost" data-go="scan">Back to scan</button><button class="primary">Show my figure</button></footer>`,
   };
   dlg.innerHTML = `<form method="dialog" novalidate>${views[step]()}</form>`;
@@ -75,7 +77,7 @@ function read(strict) {
     if (a) p.age = a; if (w) p.weight = w / MASS().k; if (h) p.height = h;
   }
   if (step === 'program') { pl.goal = v('goal'); pl.days = +v('days'); pl.equip = v('equip'); p.level = v('level'); pl.weeks = +v('weeks'); pl.focus = $$('[name=focus]:checked', dlg).map((c) => c.value); }
-  if (step === 'measure') for (const k in SITES) { const raw = $('#m-' + k, dlg).value.trim(), n = num(raw); if (!raw) { delete p.m[k]; continue; } const cm = n == null ? NaN : n / LEN().k; if (!(cm >= RANGE[k][0] && cm <= RANGE[k][1])) { if (strict) return bad(`${SITES[k][0]} doesn\u2019t look right. Check the number and the unit.`); continue; } if (Math.abs((p.m[k] || 0) - cm) > 0.13) { p.m[k] = cm; p.source = scanNote ? 'scan' : 'tape'; } }
+  if (step === 'measure') for (const k in SITES) { const raw = $('#m-' + k, dlg).value.trim(), n = num(raw); if (!raw) { delete p.m[k]; continue; } const cm = n == null ? NaN : n / LEN().k; if (!(cm >= RANGE[k][0] && cm <= RANGE[k][1])) { if (strict) return bad(`${SITES[k][0]} doesn\u2019t look right. Check the number and the unit.`); continue; } if (Math.abs((p.m[k] || 0) - cm) > 0.13) { p.m[k] = cm; p.source = scanNote ? 'scan' : 'tape'; if (!scanNote) p.shape = null; } }
   return true;
 }
 
@@ -90,6 +92,7 @@ function next() {
   if (step === 'program') { store.set('profile', { ...p }); savePlan(p, pl); if (!fresh) return finish(); step = 'scan'; return draw(); }
   if (step === 'scan') return build();
   if (step === 'measure') {
+    if (scanNote) store.set('look', { ...look(), hairStyle: $('[name=hs]:checked', dlg)?.value || 'short', beard: $('[name=bd]:checked', dlg)?.value || 'none' });
     if (Object.keys(p.m).filter((k) => k !== 'shoulders').length < 3) { $('.err', dlg).textContent = 'Fill in at least three, or go back and scan.'; return; }
     p.source = scanNote ? 'scan' : p.source || 'tape'; store.set('profile', { ...p }); if (!plan()) savePlan(p, pl); logBody(); finish(true);
   }
@@ -110,11 +113,10 @@ async function addShot(k, source) {
   if (dlg.open && step === 'scan') draw();
 }
 function build() {
-  const { p } = draft, r = measureScan(shots.front.view, shots.side.view, p.height, p.sex);
-  p.m = Object.fromEntries(Object.entries(r.cm).map(([k, v]) => [k, Math.round(v * 10) / 10])); p.source = 'scan'; scanNote = r.warnings;
-  const kg = model.mass(model.shape(model.solve({ ...model.typical(p).m, ...p.m }, p)), p.height);
-  if (Math.abs(kg / p.weight - 1) > 0.18) scanNote.push('These don\u2019t match your weight well. Loose clothes or a tilted phone can cause that, so check them or retake the photos.');
-  const t = shots.front.view.tone; if (t && !store.get('look').skinPicked) store.set('look', { ...store.get('look'), skin: t });
+  const { p } = draft, r = measureScan(model, shots.front.view, shots.side.view, { sex: p.sex, height: p.height, weight: p.weight });
+  p.m = Object.fromEntries(Object.entries(r.cm).map(([k, v]) => [k, Math.round(v * 10) / 10])); p.shape = r.shape; p.source = 'scan'; scanNote = r.warnings;
+  const f = shots.front.view, s = shots.side.view, l = { ...look() }; if (f.tone && !l.skinPicked) l.skin = f.tone;
+  l.hairStyle ||= f.hairStyle || s.hairStyle; l.beard ||= f.beard || s.beard ? 'full' : 'none'; store.set('look', l);
   step = 'measure'; draw();
 }
 

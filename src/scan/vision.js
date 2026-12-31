@@ -49,16 +49,32 @@ export async function analyse(base, canvas) {
   const eng = await loadVision(base), { width: W, height: H } = canvas, px = canvas.getContext('2d', { willReadFrequently: true });
   const r = await eng.detect(px.getImageData(0, 0, W, H));
   if (!r) return { error: 'No person found. Use a plain background and good light.' };
-  return { ...r, tone: skinTone(px.getImageData(0, 0, W, H).data, W, H, r.lm, r.w, r.h) };
+  const d = px.getImageData(0, 0, W, H).data, tone = skinTone(d, W, H, r.lm, r.w, r.h), lab = (R, G, B) => { const t = R + G + B + 1; return [R / t, G / t, Math.log(t)]; };
+  // Is the spot at p bare skin? Compares its colour with the chest, allowing for shadow.
+  const want = tone && lab(...tone.raw), bare = (p) => { if (!want) return true; const q = patch(d, W, H, (p.x / r.w) * W, (p.y / r.h) * H); if (!q) return true; const c = lab(...q); return Math.hypot(c[0] - want[0], c[1] - want[1]) < 0.06 && Math.abs(c[2] - want[2]) < 0.75; };
+  const dark = want && ((p) => { const q = patch(d, W, H, (p.x / r.w) * W, (p.y / r.h) * H, 3); return q ? Math.log(q[0] + q[1] + q[2] + 1) - want[2] : 0; });
+  return { ...r, tone: tone?.hex, bare, ...headHair(r, dark) };
 }
-// Middle-of-the-road colour on the upper chest and forearms, used to tint the figure.
+// A first guess at hair and beard, from how dark the jaw is and how far the hair stands above the eyes. The person can change it.
+function headHair(v, dark) {
+  if (!dark) return {};
+  const L = v.lm, eye = { x: (L[2].x + L[5].x) / 2, y: (L[2].y + L[5].y) / 2 }, mouth = { x: (L[9].x + L[10].x) / 2, y: (L[9].y + L[10].y) / 2 }, H = ((L[27].y + L[28].y) / 2 - eye.y) / 0.89, e = mouth.y - eye.y;
+  const jaw = [-0.5, -0.25, 0, 0.25].map((k) => dark({ x: mouth.x + k * e, y: mouth.y + e * 0.55 })), cheek = [-0.45, 0.45].map((k) => dark({ x: mouth.x + k * e, y: mouth.y - e * 0.45 })), beard = [...jaw].sort((a, b) => a - b)[1] < Math.max(...cheek) - 0.35;
+  const mx = (L[7].x + L[8].x) / 2, tops = [-0.04, -0.03, 0.03, 0.04].map((k) => { let y = Math.round(eye.y); const x = Math.round(mx + k * H); while (y > 0 && v.mask[y * v.w + x] > 0.5) y--; return (eye.y - y) / H; }).sort((a, b) => a - b), top = tops[1];
+  const scalp = dark({ x: eye.x, y: eye.y - 0.055 * H });
+  return { beard, hairStyle: top > 0.105 ? 'afro' : top > 0.072 ? 'curly' : scalp > -0.6 ? 'none' : 'short', probe: { cheek, jaw, tops, scalp } };
+}
+const md = (px) => [0, 1, 2].map((c) => px.map((p) => p[c]).sort((x, y) => x - y)[px.length >> 1]);
+function patch(d, W, H, x, y, n = 3) {
+  const px = []; for (let j = -n; j <= n; j++) for (let i = -n; i <= n; i++) { const X = Math.round(x + i), Y = Math.round(y + j), o = (Y * W + X) * 4; if (X >= 0 && Y >= 0 && X < W && Y < H) px.push([d[o], d[o + 1], d[o + 2]]); }
+  return px.length > 20 ? md(px) : null;
+}
+// Skin colour in good light: patches over the chest, stomach and arms, leaning towards the brighter ones because shade only darkens.
 function skinTone(d, W, H, lm, w, h) {
-  const P = [[11, 12, 0.5, 0.1], [13, 15, 0.4, 0], [14, 16, 0.4, 0]], px = [];
-  for (const [a, b, f, dn] of P) {
-    const x = ((lm[a].x + (lm[b].x - lm[a].x) * f) / w) * W, y = ((lm[a].y + (lm[b].y - lm[a].y) * f) / h + dn * 0.4) * H;
-    for (let j = -3; j <= 3; j++) for (let i = -3; i <= 3; i++) { const o = (Math.round(y + j) * W + Math.round(x + i)) * 4; if (d[o + 3]) px.push([d[o], d[o + 1], d[o + 2]]); }
-  }
-  if (px.length < 20) return null;
-  const md = [0, 1, 2].map((c) => px.map((p) => p[c]).sort((x, y) => x - y)[px.length >> 1]);
-  return md[0] > md[2] ? '#' + md.map((v) => v.toString(16).padStart(2, '0')).join('') : null;
+  const at = (a, b, f) => ({ x: lm[a].x + (lm[b].x - lm[a].x) * f, y: lm[a].y + (lm[b].y - lm[a].y) * f }), sh = at(11, 12, 0.5), hp = at(23, 24, 0.5), W2 = Math.abs(lm[11].x - lm[12].x), out = [];
+  for (const f of [0.12, 0.2, 0.3, 0.42, 0.55, 0.68]) for (const s of [-0.28, -0.14, 0, 0.14, 0.28]) out.push({ x: sh.x + (hp.x - sh.x) * f + s * W2, y: sh.y + (hp.y - sh.y) * f });
+  for (const [a, b] of [[11, 13], [12, 14]]) for (const f of [0.3, 0.6]) out.push(at(a, b, f));
+  const px = out.map((p) => patch(d, W, H, (p.x / w) * W, (p.y / h) * H, 4)).filter((c) => c && c[0] > c[2] * 1.08 && c[0] >= c[1]); if (px.length < 6) return null;
+  px.sort((a, b) => a[0] + a[1] + a[2] - b[0] - b[1] - b[2]); const raw = md(px), l = px[Math.floor(px.length * 0.8)], g = (l[0] + l[1] + l[2]) / 3, lit = l.map((v) => Math.round(v + (g - v) * 0.12)); // indoor light is warm, so take a little of the orange out
+  return { raw, hex: '#' + lit.map((v) => v.toString(16).padStart(2, '0')).join('') };
 }
