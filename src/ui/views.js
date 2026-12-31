@@ -7,6 +7,7 @@ import { FOODS } from '../data/foods.js';
 import { foodOf, total } from '../data/dishes.js';
 import { WHEN } from './meal.js';
 import { saved } from '../logic/sim.js';
+import { openSwap, swapButton } from './swap.js';
 import { sync, signIn, signUp, signOut, resetPassword, deleteAccount } from '../sync.js';
 import { $, $$, esc, mass, len, metric, MASS, LEN, num, toast, lineChart, niceDate, signed, chips, HAIRSTYLES, BEARDS, FUZZ } from './kit.js';
 
@@ -39,12 +40,12 @@ export function swapItem(sid, i) {
 export const weekText = () => plan().sessions.map((s) => `${DAYS[s.day]}: ${s.name}\n` + s.items.map((x) => `  ${x.name}, ${x.sets} x ${x.reps}`).join('\n')).join('\n\n');
 
 // ---------- Workout in progress ----------
-const lastSets = (name) => { for (const l of store.list('logs').reverse()) { const e = l.ex.find((x) => x.name === name); if (e?.sets.length) return e.sets; } return null; };
+export const lastSets = (name) => { for (const l of store.list('logs').reverse()) { const e = l.ex.find((x) => x.name === name); if (e?.sets.length) return e.sets; } return null; };
 export function workoutView(el, app) {
   let w = store.local('live'); if (!w) { location.hash = 'week'; return; }
   const u = MASS();
   el.innerHTML = `<div class="title"><h1>${esc(w.name)}</h1><button class="pill" data-w="quit">Stop</button></div><p class="lead">Tick each set as you finish it. Last time\u2019s numbers are filled in for you.</p>
-    ${w.ex.map((x, i) => `<section class="ex"><header><button class="name" data-act="show" data-move="${x.move}" data-g="${x.group}">${esc(x.name)}<small>Aim for ${x.target}</small></button></header>
+    ${w.ex.map((x, i) => `<section class="ex"><header><button class="name" data-act="show" data-move="${x.move}" data-g="${x.group}">${esc(x.name)}<small>Aim for ${x.target}</small></button>${x.sets.every((s) => s.ok) ? '' : swapButton(x, `data-w="swap" data-i="${i}"`)}</header>
       <div class="sets"><div class="sh"><span>Set</span><span>${u.u}</span><span>Reps</span><span></span></div>${x.sets.map((s, j) => `<div class="${s.ok ? 'ok' : ''}" data-e="${i}" data-j="${j}"><span>${j + 1}</span><input aria-label="Set ${j + 1} weight" inputmode="decimal" data-f="kg" value="${s.kg == null ? '' : +(s.kg * u.k).toFixed(1)}" placeholder="0"><input aria-label="Set ${j + 1} reps" inputmode="numeric" data-f="reps" value="${s.reps ?? ''}" placeholder="${esc(String(x.target).split(' x ').pop())}"><button aria-pressed="${!!s.ok}" aria-label="Set ${j + 1} done" data-w="tick">\u2713</button></div>`).join('')}</div></section>`).join('')}
     <div class="row"><button class="primary" data-w="finish">Finish workout</button><button class="ghost" data-w="sim">Switch to sim mode</button></div>`;
   const keep = () => store.local('live', w);
@@ -52,6 +53,7 @@ export function workoutView(el, app) {
   el.onclick = (e) => {
     const b = e.target.closest('[data-w]'); if (!b) return;
     if (b.dataset.w === 'tick') { const r = b.closest('[data-e]'), x = w.ex[r.dataset.e], s = x.sets[r.dataset.j]; s.ok = !s.ok; if (s.ok && s.reps == null) { s.reps = parseInt(String(x.target).split(' x ').pop()) || null; $('[data-f=reps]', r).value = s.reps ?? ''; } r.classList.toggle('ok', s.ok); b.setAttribute('aria-pressed', s.ok); keep(); if (s.ok) app.rest(x.rest); return; }
+    if (b.dataset.w === 'swap') return openSwap(+b.dataset.i, lastSets, (at) => { const y = scrollY; workoutView(el, app); scrollTo(0, y); $$('.ex .name', el)[at]?.focus({ preventScroll: true }); });
     if (b.dataset.w === 'quit') return quitWorkout(app, 'workout', 'week');
     if (b.dataset.w === 'sim') { app.rest(0); location.hash = 'sim'; return; }
     saveWorkout(w, app);
