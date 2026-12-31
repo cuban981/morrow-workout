@@ -7,7 +7,7 @@ import { $, $$, esc, toast } from './kit.js';
 
 const live = () => store.local('live'), done = (w) => w.ex.reduce((n, x) => n + x.sets.filter((s) => s.ok).length, 0);
 export const swapButton = (x, attr) => `<button class="swap" ${attr} aria-label="Swap ${esc(x.name)} for another exercise">Swap</button>`;
-export function openSwap(i, last, redraw) {
+export function openSwap(i, start, redraw) {
   const dlg = $('#sheet'), x = live().ex[i], equip = plan()?.equip || 'gym', gear = equip === 'gym' && find(x)?.kit.length, mine = store.get('plan');
   const lists = { taken: swapsFor(live(), i, 'taken', equip), none: swapsFor(live(), i, 'none', equip) }, same = String(lists.taken.map((e) => e.name).sort()) === String(lists.none.map((e) => e.name).sort());
   let why = 'taken';
@@ -24,7 +24,7 @@ export function openSwap(i, last, redraw) {
   };
   const choose = (e) => {
     dlg.close(); const w = live(); if (!w || w.ex[i]?.name !== x.name) return;
-    const before = structuredClone(w), at = swapIn(w, i, e, last(e.name)); store.local('live', w); redraw(at);
+    const before = structuredClone(w), at = swapIn(w, i, e, (y, n) => start(y, n, w.easy)); store.local('live', w); redraw(at);
     toast(`Swapped to ${e.name}`, { label: 'Undo', run: () => { const now = live(); if (now?.start !== w.start || store.get('plan') !== mine) return; if (done(now) !== done(before)) return toast('You\u2019ve done a set since. Tap Swap to change it back.'); store.local('live', before); redraw(i); } });
   };
   draw(); dlg.onclose = () => { dlg.innerHTML = ''; }; dlg.showModal(); dlg.scrollTop = 0;

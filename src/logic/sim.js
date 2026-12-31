@@ -9,4 +9,4 @@ export const clock = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, 
 export const goal = (target) => String(target).split(' x ').pop();
 // Sets measured in seconds: { lo, hi, each }, or null for sets counted in reps.
 export function timed(target) { const m = goal(target).match(/^(\d+)(?:-(\d+))? s\b/); return m && { lo: +m[1], hi: +(m[2] || m[1]), each: /each/.test(target) }; }
-export const saved = (w) => w.ex.map((x) => ({ name: x.name, group: x.group, sets: x.sets.filter((s) => s.ok).map(({ kg, reps }) => ({ kg: kg || 0, reps: reps || 0 })) })).filter((x) => x.sets.length);
+export const saved = (w) => w.ex.map((x) => ({ name: x.name, group: x.group, aim: goal(x.target), sets: x.sets.filter((s) => s.ok).map(({ kg, reps }) => ({ kg: kg || 0, reps: reps || 0 })) })).filter((x) => x.sets.length);

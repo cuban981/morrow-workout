@@ -18,7 +18,7 @@ test('every exercise in every plan has a swap for the same muscle, or one that w
 });
 test('the closest move comes first', () => { assert.equal(swapsFor(bench(), 0, 'taken')[0].move, 'bench'); assert.equal(swapsFor(bench(), 0, 'none')[0].name, 'Push-up'); });
 test('a swap before any set replaces the exercise, with its own last weights and a fitting goal', () => {
-  const w = bench(); assert.equal(swapIn(w, 0, pickOf(w, 0, 'Dumbbell bench press'), [{ kg: 20 }, { kg: 22 }]), 0);
+  const w = bench(); assert.equal(swapIn(w, 0, pickOf(w, 0, 'Dumbbell bench press'), (x, n) => { assert.equal(x.target, '3 x 6-12'); return [20, 22, 22].slice(0, n).map((kg) => ({ kg, reps: null })); }), 0);
   assert.deepEqual(w.ex.map((x) => x.name), ['Dumbbell bench press', 'Lat pulldown']); assert.deepEqual(w.ex[0].sets.map((s) => s.kg), [20, 22, 22]); assert.equal(w.ex[0].target, '3 x 6-12'); assert.equal(w.ex[0].rest, 90);
   swapIn(w, 0, pickOf(w, 0, 'Push-up')); assert.equal(w.ex[0].target, '3 x 8-15'); assert.equal(w.ex[0].sets[0].kg, null);
 });

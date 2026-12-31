@@ -21,15 +21,14 @@ function repsFor(e, x) {
   return e.tier === 'body' || own(dose) || own(was) || find(x)?.tier === 'body' ? dose : was.replace(/ each.*/, '') + (/each/.test(dose) ? ' each' : '');
 }
 // Put exercise `e` in place of the sets still to do at `i`. Sets already done stay under the exercise they were done with.
-// `last` holds the sets from the last time `e` was logged. Returns the new exercise's place in the workout.
-export function swapIn(w, i, e, last) {
+// `start` gives the starting sets for the new exercise. Returns the new exercise's place in the workout.
+export function swapIn(w, i, e, start = (_, n) => Array.from({ length: n }, () => ({ kg: null, reps: null }))) {
   const x = w.ex[i], left = x.sets.filter((s) => !s.ok), did = x.sets.filter((s) => s.ok), resting = w.sim?.step === 'rest' ? w.ex[w.sim.e] : null; if (!left.length) return i;
   w.ex.forEach((y, n) => { y.i ??= n; }); // each one's place in the program, which stays put when the list grows
   const count = (y) => { y.target = `${y.sets.length} x ${String(y.target).split(' x ').pop()}`; };
-  const fresh = (from) => left.map((_, j) => ({ kg: from?.[Math.min(j, from.length - 1)]?.kg ?? null, reps: null }));
   let to = w.ex.find((y) => y !== x && y.i === x.i && y.name === e.name);
-  if (to) to.sets.push(...fresh(to.sets.slice(-1)));
-  else { to = { name: e.name, move: e.move, group: e.group, rest: x.rest, target: `1 x ${repsFor(e, x)}`, sets: fresh(last), i: x.i }; w.ex.splice(i + 1, 0, to); }
+  if (to) { const kg = to.sets.at(-1)?.kg ?? null; to.sets.push(...left.map(() => ({ kg, pre: kg, reps: null }))); }
+  else { to = { name: e.name, move: e.move, group: e.group, rest: x.rest, target: `${left.length} x ${repsFor(e, x)}`, i: x.i }; to.sets = start(to, left.length); w.ex.splice(i + 1, 0, to); }
   count(to); x.sets = did; if (did.length) count(x); else w.ex.splice(w.ex.indexOf(x), 1);
   const at = w.ex.indexOf(to);
   if (w.sim) w.sim = resting ? { ...w.sim, e: w.ex.indexOf(resting), next: { e: at, j: to.sets.findIndex((s) => !s.ok) } } : { step: 'set', e: at, j: to.sets.findIndex((s) => !s.ok) };

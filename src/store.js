@@ -1,6 +1,8 @@
 // Everything the app remembers. Lives in this browser, and is what sync sends to the person's own account.
-// Each account has its own saved copy here, and it is only opened while that account is signed in. Signed out, the store is empty and nothing is saved.
+// Each account has its own saved copy here, and it is only opened while that account is signed in.
+// Signed out, the store holds a made-up sample person (the demo). Changes to it last until the tab is closed and never reach an account.
 import { firebaseConfig } from './config.js';
+import { sample } from './demo.js';
 // Settings sections: newest edit wins. Collections: merged entry by entry, so two devices can both add things.
 const OLD = 'morrow.v1', own = (id) => `morrow.u.${id}`; // OLD holds what was saved before accounts, or everything when accounts are off
 export const SETTINGS = ['profile', 'plan', 'look'], COLLECTIONS = ['logs', 'body', 'meals'];
@@ -10,9 +12,13 @@ const read = (k) => { try { const s = JSON.parse(localStorage.getItem(k)); retur
 const drop = (k) => { try { localStorage.removeItem(k); } catch { /* storage is blocked */ } };
 const join = (a, b) => { for (const k of [...SETTINGS, ...COLLECTIONS]) a[k] = merge(k, a[k], b[k]); return a; };
 let data = (key && read(key)) || blank();
+const DEMO = 'morrow.demo'; let demo = null; // { sex, male, female }: each sample person keeps their own changes
+const keepDemo = () => { try { demo ? sessionStorage.setItem(DEMO, JSON.stringify(demo)) : sessionStorage.removeItem(DEMO); } catch { /* storage is blocked */ } };
+const openDemo = (sex) => { if (!demo) try { demo = JSON.parse(sessionStorage.getItem(DEMO)); } catch { /* start afresh */ } demo ||= {}; demo.sex = sex || demo.sex || 'male'; key = null; data = demo[demo.sex] ||= sample(demo.sex); keepDemo(); save('all', true); };
 const subs = new Set();
 function save(section, remote) {
   if (key) try { localStorage.setItem(key, JSON.stringify(data)); persisted = true; } catch { persisted = false; }
+  if (demo) keepDemo();
   for (const f of subs) f(section, remote);
 }
 export const store = {
@@ -28,11 +34,13 @@ export const store = {
   raw: (k) => data[k],
   merge(k, remote) { const m = merge(k, data[k], remote); if (JSON.stringify(m) !== JSON.stringify(data[k])) { data[k] = m; save(k, true); } return m; },
   open(id) {
-    key = own(id); data = read(key) || blank(); const old = read(OLD);
+    demo = null; keepDemo(); key = own(id); data = read(key) || blank(); const old = read(OLD);
     if (old?.local.owner === id) { const { owner, ...local } = old.local; join(data, old); data.local = { ...local, ...data.local }; }
     save('all', true); if (old?.local.owner === id && persisted) drop(OLD);
   },
-  close() { key = null; data = blank(); save('all', true); },
+  close: () => openDemo(),
+  get demo() { return demo?.sex || null; },
+  showSample: (sex) => { if (demo) openDemo(sex); },
   forget(id) { if (key === own(id)) store.close(); drop(own(id)); },
   // Saved here before accounts existed, and not yet tied to anyone. Only the person can say it is theirs.
   get unclaimed() { const o = key && key !== OLD && read(OLD); return !!o && !o.local.owner && !!(o.profile.v || o.plan.v || COLLECTIONS.some((k) => Object.keys(o[k]).length)); },

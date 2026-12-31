@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { POSES } from './poses.js';
 import { CUT, garment, shoe, neighbours } from './gym.js';
+import { LongHair } from './hair.js';
 
 const V = (a) => new THREE.Vector3(...a);
 const RAD = Math.PI / 180;
@@ -15,7 +16,7 @@ const loadImg = (url) => new Promise((ok, no) => { const i = new Image(); i.onlo
 const NOISE = `float h3(vec3 p){ p=fract(p*.3183099+.1); p*=17.; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
   float vn(vec3 x){ vec3 i=floor(x), f=fract(x); f=f*f*(3.-2.*f); return mix(mix(mix(h3(i),h3(i+vec3(1,0,0)),f.x),mix(h3(i+vec3(0,1,0)),h3(i+vec3(1,1,0)),f.x),f.y),mix(mix(h3(i+vec3(0,0,1)),h3(i+vec3(1,0,1)),f.x),mix(h3(i+vec3(0,1,1)),h3(i+vec3(1,1,1)),f.x),f.y),f.z); }`;
 // Lengths are in figure units, where the whole body is 17 tall.
-export const HAIR = { none: { len: 0, shade: 0 }, buzz: { len: 0.05, shade: 0.9, freq: 14, curl: 0 }, short: { len: 0.2, shade: 1, freq: 8, curl: 0.25 }, curly: { len: 0.5, shade: 1, freq: 11, curl: 1 }, afro: { len: 0.95, shade: 1, freq: 11, curl: 1 } };
+export const HAIR = { none: { len: 0, shade: 0 }, buzz: { len: 0.05, shade: 0.9, freq: 14, curl: 0 }, short: { len: 0.2, shade: 1, freq: 8, curl: 0.25 }, curly: { len: 0.5, shade: 1, freq: 11, curl: 1 }, afro: { len: 0.95, shade: 1, freq: 11, curl: 1 }, long: { len: 0.1, shade: 1, freq: 9, curl: 0, strands: 'long' }, tied: { len: 0.07, shade: 1, freq: 9, curl: 0, strands: 'tied' } };
 export const BEARD = { none: { len: 0, shade: 0 }, stubble: { len: 0.02, shade: 0.45, freq: 14, curl: 0 }, full: { len: 0.19, shade: 1, freq: 14, curl: 0.8 } };
 
 export class Figure {
@@ -51,7 +52,7 @@ export class Figure {
 
     this.u = {
       tFlesh: { value: flesh }, tMN: { value: mnorm }, tSN: { value: snorm }, tSkin: { value: skinTex }, uFuzz: { value: 0 }, uWash: { value: 1 }, tLayers: { value: layers }, tHair: { value: hair }, uBeard: { value: 0 }, uBelt: { value: new THREE.Vector3() }, uUnder: { value: new THREE.Vector3() }, uIris: { value: new THREE.Color('#3b2212') }, tSel: { value: this.selTex }, uMode: { value: 0 }, uSel: { value: 0 }, uDef: { value: new THREE.Vector2(.4, .7) }, uMorph: { value: 0 },
-      uSkin: { value: new THREE.Color('#b98563') }, uHair: { value: new THREE.Color('#2a1d16') }, uHairOn: { value: 1 }, uTop: { value: 0 }, uCloth: { value: new THREE.Color('#23272b') }, uBand: { value: new THREE.Color('#d9ddd8') }, uTime: { value: 0 }, uGym: { value: 0 }, uG0: { value: new THREE.Vector4() }, uG1: { value: new THREE.Vector4() },
+      uSkin: { value: new THREE.Color('#b98563') }, uHair: { value: new THREE.Color('#2a1d16') }, uHairOn: { value: 1 }, uTop: { value: 0 }, uCloth: { value: new THREE.Color('#23272b') }, uBand: { value: new THREE.Color('#d9ddd8') }, uTime: { value: 0 }, uGym: { value: 0 }, uBra: { value: 0 }, uG0: { value: new THREE.Vector4() }, uG1: { value: new THREE.Vector4() },
     };
     this.#mesh(); this.#props(); this.setLook({ hairStyle: 'short' }); this.resize();
     new ResizeObserver(() => this.resize()).observe(this.canvas.parentElement);
@@ -92,7 +93,7 @@ export class Figure {
     mat.onBeforeCompile = (s) => {
       Object.assign(s.uniforms, this.u);
       s.vertexShader = 'attribute float aArm; varying float vArm; varying vec2 vU; varying vec3 vP; varying vec3 vEye; varying vec2 vS; attribute vec2 aS; attribute vec3 aEye;\n' + s.vertexShader.replace('#include <uv_vertex>', 'vU = uv; vP = position; vEye = aEye; vS = aS; vArm = aArm;');
-      s.fragmentShader = `varying vec2 vU; varying vec3 vP; varying vec3 vEye; varying vec2 vS; uniform sampler2D tFlesh,tMN,tSN,tSkin,tLayers,tSel,tHair; uniform float uMode,uSel,uMorph,uFuzz,uWash,uHairOn,uBeard,uTop,uTime; uniform vec2 uDef; uniform vec3 uBelt,uUnder,uSkin,uHair,uCloth,uBand,uIris; uniform float uGym; varying float vArm;
+      s.fragmentShader = `varying vec2 vU; varying vec3 vP; varying vec3 vEye; varying vec2 vS; uniform sampler2D tFlesh,tMN,tSN,tSkin,tLayers,tSel,tHair; uniform float uMode,uSel,uMorph,uFuzz,uWash,uHairOn,uBeard,uTop,uTime; uniform vec2 uDef; uniform vec3 uBelt,uUnder,uSkin,uHair,uCloth,uBand,uIris; uniform float uGym,uBra; varying float vArm;
         float gCloth, gM, gDef, gEye, gLip, gWet;
         ${NOISE}
         ${CUT}
@@ -107,12 +108,12 @@ export class Figure {
           vec3 irradiance = mix( vec3(dotNL), saturate( (rawNL + wrap) / ((1.+wrap)*(1.+wrap)) ), step(.001,gWet) ) * directLight.color;`))
         .replace('#include <map_fragment>', `
           // skin well under the clothes is left out, so it can't poke through them
-          float sock=uGym*step(0.,sockIn(vP)); if(uGym>.5&&(max(topIn(vP,vArm,vS),shortsIn(vP,vArm,vS))>.3||vP.y<uG1.z*.72)) discard;
+          float sock=uGym*step(0.,sockIn(vP)); if(uGym>.5&&(max(topIn(vP,vArm,vS),shortsIn(vP,vArm,vS))>.3||vP.y<uG1.z*.72)) discard; if(uBra>.5&&braIn(vP,vArm,vS)>.24) discard;
           vec4 L=texture2D(tLayers,vU); vec4 S=texture2D(tSel,vU); vec3 A3=texture2D(tSkin,vU).rgb, H=texture2D(tHair,vU).rgb; vec4 M3=texture2D(tMN,vU), K3=texture2D(tSN,vU);
           gEye=step(.2,dot(vEye,vEye)); gDef=mix(uDef.x,uDef.y,uMorph); gM=1.-gEye;
           // muscle shows through where the fat is thin, and more as the body gets leaner
-          gSee=clamp(mix(.62,.05,K3.b)+gDef*mix(.55,1.05,K3.b),.05,1.);
-          float by=vS.x-(uBelt.x+uBelt.y*vS.y), uy=vS.x-(uUnder.x+uUnder.y*vS.y), e1=fwidth(vS.x)*.8+.004; float lower=smoothstep(.42,.58,L.r)*(1.-smoothstep(-e1,e1,by)), topC=smoothstep(.42,.58,L.g)*uTop*smoothstep(-e1,e1,uy); gCloth=max(lower,topC)*(1.-gEye)*(1.-uGym);
+          gSee=clamp(mix(.62,.05,K3.b)+gDef*mix(.55,1.05,K3.b),.05,1.)*mix(1.,.72,uTop);
+          float by=vS.x-(uBelt.x+uBelt.y*vS.y), uy=vS.x-(uUnder.x+uUnder.y*vS.y), e1=fwidth(vS.x)*.8+.004; float lower=smoothstep(.42,.58,L.r)*(1.-smoothstep(-e1,e1,by)), topC=smoothstep(.42,.58,L.g)*uTop*(1.-uBra)*smoothstep(-e1,e1,uy); gCloth=max(lower,topC)*(1.-gEye)*(1.-uGym);
           float band=max(lower*smoothstep(-.27-e1,-.27+e1,by),topC*(1.-smoothstep(.22-e1,.22+e1,uy)))*gCloth; float ao=mix(L.b,1.,gEye*.55);
           float deep=smoothstep(.5,.95,A3.g), warm=min(A3.g*2.,1.)*(1.-deep); gLip=deep*(1.-gCloth)*(1.-gEye);
           float n2=vn(vP*6.5), n3=vn(vP*24.), n4=vn(vP*70.);
@@ -123,7 +124,7 @@ export class Figure {
           skin=mix(skin,uHair*.55+skin*.12,A3.b*uFuzz);
           float strand=smoothstep(.25,.75,vn(vec3(vP.x*38.,vP.y*70.,vP.z*20.)));
           float brow=smoothstep(.12,.75,H.r)*(.55+.45*strand); float scalp=smoothstep(.1,.8,H.b)*uHairOn; float bd=smoothstep(.1,.9,H.g);
-          skin=mix(skin,uHair*.8,(brow*.8)*(1.-gEye)); skin=mix(skin,uHair*.55,scalp*(.86+.14*strand)*(1.-gEye)); skin=mix(skin,mix(skin,uHair*.7,mix(.72,.96,uBeard)),bd*min(1.,uBeard*1.6)*(.78+.22*strand)*(1.-gEye));
+          skin=mix(skin,uHair*.8,(brow*mix(.8,.6,uTop))*(1.-gEye)); skin=mix(skin,uHair*.55,scalp*(.86+.14*strand)*(1.-gEye)); skin=mix(skin,mix(skin,uHair*.7,mix(.72,.96,uBeard)),bd*min(1.,uBeard*1.6)*(.78+.22*strand)*(1.-gEye));
           vec3 red=texture2D(tFlesh,vU).rgb; red=red*(red*.95+.10)*vec3(1.,.92,.82); red*=mix(.30,1.12,smoothstep(.25,.85,M3.b))*mix(.4,1.,smoothstep(0.,.8,ao))*(.9+.2*n2);
           vec3 col=mix(skin,red,uMode);
           vec3 cloth=mix(uCloth,uBand,band)*mix(.35,1.,ao)*(.95+.1*n3); col=mix(col,cloth,gCloth); col=mix(col,vec3(.72,.73,.70)*mix(.5,1.,ao)*(.9+.1*sin(vP.x*60.)),sock); gCloth=max(gCloth,sock);
@@ -144,7 +145,8 @@ export class Figure {
     const mesh = this.mesh = new THREE.SkinnedMesh(geo, mat); mesh.frustumCulled = false; mesh.add(this.bones[0]); mesh.castShadow = mesh.receiveShadow = true;
     this.rig = new THREE.Group(); this.rig.add(mesh); this.turn.add(this.rig);
     this.scalp = this.#shells('scalp', 30); this.beard = this.#shells('beard', 16);
-    this.gym = ['shorts', 'top'].map((n) => { const m = garment(n, this.model, geo, this.u, NOISE); this.rig.add(m); return m; }); this.shoes = []; this.gymStale = true;
+    this.gym = ['shorts', 'top'].map((n) => { const m = garment(n, this.model, geo, this.u, NOISE); this.rig.add(m); return m; }); this.bra = garment('bra', this.model, geo, this.u, NOISE); this.rig.add(this.bra); this.shoes = []; this.gymStale = true;
+    this.strands = new LongHair(this.model, this.u, NOISE); this.rig.add(this.strands.mesh);
     // soft contact shadow
     const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'), gr = g.createRadialGradient(64, 64, 4, 64, 64, 62); gr.addColorStop(0, 'rgba(0,0,0,.6)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
     this.shadow = new THREE.Mesh(new THREE.PlaneGeometry(9, 7), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false })); this.shadow.rotation.x = -Math.PI / 2; this.turn.add(this.shadow);
@@ -185,15 +187,22 @@ export class Figure {
   }
 
   // Clothes are only worked out when they are worn, and again when the body changes.
+  #fit(m) { const { now, later, J } = this.surface; this.links ||= neighbours(this.model); this.norms ||= [this.#normals(now), this.#normals(later)]; m.userData.fill(now, later, ...this.norms, J, this.links, (P) => this.#normals(P), this.sex); m.bind(this.mesh.skeleton, this.mesh.bindMatrix); }
   setGym(on) {
-    this.gymOn = on; this.u.uGym.value = on ? 1 : 0;
+    this.gymOn = on; this.u.uGym.value = on ? 1 : 0; const bra = !on && this.sex === 'female';
+    if (this.J && bra && this.braStale) { this.braStale = false; this.#fit(this.bra); }
     if (on && this.gymStale && this.J) {
-      this.gymStale = false; const { now, later, J } = this.surface, N0 = this.#normals(now), N1 = this.#normals(later); this.links ||= neighbours(this.model);
-      this.u.uG0.value.set(J.uarmL.x, J.uarmL.y, J.neck.y, J.neck.z); this.u.uG1.value.set(J.thighL.y, J.shinL.y, J.footL.y, 0);
-      for (const m of this.gym) { m.userData.fill(now, later, N0, N1, J, this.links, (P) => this.#normals(P)); m.bind(this.mesh.skeleton, this.mesh.bindMatrix); }
-      for (const o of this.shoes) { o.removeFromParent(); o.userData.free(); } this.shoes = ['L', 'R'].map((s) => { const o = shoe(now, this.model, J, s); this.B['foot' + s].add(o); return o; });
+      this.gymStale = false; for (const m of this.gym) this.#fit(m);
+      for (const o of this.shoes) { o.removeFromParent(); o.userData.free(); } this.shoes = ['L', 'R'].map((s) => { const o = shoe(this.surface.now, this.model, this.J, s); this.B['foot' + s].add(o); return o; });
     }
     for (const m of [...this.gym, ...this.shoes]) m.visible = on;
+    this.bra.visible = bra; this.u.uBra.value = bra ? 1 : 0; this.#style();
+  }
+
+  // Long hair is tied back for a workout, so it doesn't hide the back and shoulders.
+  #style() {
+    const H = HAIR[this.hairStyle] || HAIR.short, kind = H.strands && this.gymOn ? 'tied' : H.strands, h = this.strands; h.mesh.visible = !!kind && !!this.J; if (!kind || !this.J) return;
+    if (h.kind !== kind || h.from !== this.surface) { h.from = this.surface; h.build(kind, this.surface, this.#normals(this.surface.now)); h.mesh.bind(this.mesh.skeleton, this.mesh.bindMatrix); }
   }
 
   #props() {
@@ -224,7 +233,7 @@ export class Figure {
     const J = meta.bones.map((_, i) => { const j = this.model.joint(now, i); return V([j[0] * k, (j[1] - lo) * k, j[2] * k]); });
     this.J = Object.fromEntries(meta.bones.map(([n], i) => [n, J[i]]));
     const scaled = (P, low, s) => { const Q = new Float32Array(meta.nv * 3); for (let i = 0; i < Q.length; i++) Q[i] = (P[i] - (i % 3 === 1 ? low : 0)) * s; return Q; };
-    this.surface = { now: scaled(now, lo, k), later: scaled(later, lo2, k2), J: this.J }; this.gymStale = true;
+    this.surface = { now: scaled(now, lo, k), later: scaled(later, lo2, k2), J: this.J }; this.gymStale = this.braStale = true; this.norms = null; this.sex = sex; { const { uarmL, neck, thighL, shinL, footL } = this.J; this.u.uG0.value.set(uarmL.x, uarmL.y, neck.y, neck.z); this.u.uG1.value.set(thighL.y, shinL.y, footL.y, 0); }
     const inv = J.map((j) => new THREE.Matrix4().makeTranslation(-j.x, -j.y, -j.z));
     meta.bones.forEach(([, p], i) => { this.bones[i].position.copy(p >= 0 ? J[i].clone().sub(J[p]) : J[i]); this.bones[i].quaternion.identity(); });
     this.mesh.bind(new THREE.Skeleton(this.bones, inv), new THREE.Matrix4());
@@ -240,8 +249,7 @@ export class Figure {
     for (let i = 0; i < nr; i++) { v.fromArray(pos, i * 3); this.mesh.applyBoneTransform(i, v); st[i * 2] = v.y; st[i * 2 + 1] = v.z; if (belt.has(a.geo[i])) Q[0].push([v.y, v.z]); if (under.has(a.geo[i])) Q[1].push([v.y, v.z]); }
     geo.attributes.aS.needsUpdate = true;
     const line = (P, u) => { let sy = 0, sz = 0, yz = 0, zz = 0; for (const [y, z] of P) { sy += y / P.length; sz += z / P.length; } for (const [y, z] of P) { yz += (y - sy) * (z - sz); zz += (z - sz) ** 2; } const b = yz / zz; u.set(sy - b * sz, b, 0); };
-    if (this.gymOn) this.setGym(true);
-    line(Q[0], this.u.uBelt.value); line(Q[1], this.u.uUnder.value);
+    line(Q[0], this.u.uBelt.value); line(Q[1], this.u.uUnder.value); this.setGym(!!this.gymOn);
   }
 
   // Raises each muscle a little above its neighbours, more on a leaner body, so the outline shows them too.
@@ -341,8 +349,8 @@ export class Figure {
   setMode(m) { this.modeTo = m === 'muscle' ? 1 : 0; }
   setLook({ skin, hair, hairStyle, beard, fuzz }) {
     if (skin) this.u.uSkin.value.set(skin); if (hair) this.u.uHair.value.set(hair);
-    const H = HAIR[hairStyle] || HAIR.short, B = BEARD[beard] || BEARD.none, set = (m, o) => { m.visible = o.len > 0.03; Object.assign(m.userData.u.uLen, { value: o.len }); m.userData.u.uFreq.value = o.freq || 9; m.userData.u.uCurl.value = o.curl ?? 1; };
-    set(this.scalp, H); set(this.beard, B); this.u.uHairOn.value = H.shade; this.u.uBeard.value = B.shade; this.u.uFuzz.value = { none: 0, light: 0.42, full: 0.85 }[fuzz] ?? 0;
+    this.hairStyle = hairStyle; const H = HAIR[hairStyle] || HAIR.short, B = BEARD[beard] || BEARD.none, set = (m, o) => { m.visible = o.len > 0.03; Object.assign(m.userData.u.uLen, { value: o.len }); m.userData.u.uFreq.value = o.freq || 9; m.userData.u.uCurl.value = o.curl ?? 1; };
+    set(this.scalp, H); set(this.beard, B); this.u.uHairOn.value = H.shade; this.u.uBeard.value = B.shade; this.u.uFuzz.value = { none: 0, light: 0.42, full: 0.85 }[fuzz] ?? 0; this.#style();
   }
 
   resize() { const p = this.canvas.parentElement, w = p.clientWidth, h = p.clientHeight; if (!w || !h) return; this.renderer.setSize(w, h, false); this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); }
