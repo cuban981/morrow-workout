@@ -7,19 +7,16 @@ import { POSES } from '../body/poses.js';
 import { nextUp, firstUp, setRest, clock, goal, timed, saved, REST_MAX } from '../logic/sim.js';
 import { saveWorkout, quitWorkout, lastSets } from './views.js';
 import { openSwap, swapButton } from './swap.js';
+import { beep as play, readySound, endSound, soundWorks, flash } from './sound.js';
 import { $, $$, esc, MASS, num, toast } from './kit.js';
 
-let app, el, timer, audio, lock, was, shownKey;
+let app, el, timer, lock, was, shownKey;
 const live = () => store.local('live'), keep = (w) => store.local('live', w);
 const howTo = (x) => { const m = MUSCLES[x.group], all = [...m.body, ...m.db, ...m.gym]; return (all.find((e) => e.name === x.name) || Object.values(MUSCLES).flatMap((k) => [...k.body, ...k.db, ...k.gym]).find((e) => e.name === x.name))?.how || []; };
 const left = (s) => Math.max(0, Math.ceil((s.end - Date.now()) / 1000));
 
 // ---------- Sound and screen ----------
-function beep(n = 1) {
-  if (store.local('quiet') || !audio) return;
-  for (let i = 0; i < n; i++) { const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + i * 0.22; o.frequency.value = 880; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.25, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.17); o.connect(g).connect(audio.destination); o.start(t); o.stop(t + 0.2); }
-}
-function wakeAudio() { try { audio ||= new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch { /* no sound on this device */ } }
+const beep = (n) => { if (!store.local('quiet')) play(n); };
 async function stayAwake() { try { if (was && !lock && document.visibilityState === 'visible') { lock = await navigator.wakeLock.request('screen'); lock.addEventListener('release', () => { lock = null; }); if (!was) lock.release(); } } catch { lock = null; } }
 document.addEventListener('visibilitychange', stayAwake);
 
@@ -31,7 +28,7 @@ function showFigure(x, moving) {
   f.select(id(main), also.map(id)); f.play(moving ? x.move : null); f.face(facing(x, moving));
 }
 function enter() { if (!was) { was = { auto: true }; stayAwake(); } const f = app.fig; if (f && !f.gymOn) { was.auto = f.auto; f.zoom = 1; f.setGym(true); } clearInterval(timer); timer = setInterval(tick, 200); }
-export function leaveSim() { const f = app?.fig; clearInterval(timer); lock?.release(); if (f) { f.setGym(false); f.play(null); if (was) f.auto = was.auto; } was = lock = shownKey = null; }
+export function leaveSim() { const f = app?.fig; clearInterval(timer); endSound(); lock?.release(); if (f) { f.setGym(false); f.play(null); if (was) f.auto = was.auto; } was = lock = shownKey = null; }
 
 // ---------- Steps ----------
 function go(w, sim) { w.sim = sim; keep(w); simView(el, app); scrollTo(0, 0); }
@@ -46,12 +43,12 @@ function finishSet(w, seconds) {
 function tick() {
   const w = live(), s = w?.sim; if (!s) return;
   if (s.step === 'rest') {
-    const n = left(s); if (n <= 0) { beep(2); navigator.vibrate?.([80, 60, 80]); return toSet(w, s.next); }
+    const n = left(s); if (n <= 0) { beep(2); flash(); toast(s.next.e === s.e ? 'Rest is over. Next set.' : 'Rest is over. Next exercise.'); return toSet(w, s.next); }
     $('.clock', el).textContent = clock(n); $('.drain b', el).style.width = `${Math.min(100, (n / Math.max(1, w.ex[s.e].rest)) * 100)}%`;
   } else if (s.step === 'hold') {
     const t = timed(w.ex[s.e].target), n = Math.floor((Date.now() - s.t0) / 1000), side = t.each && n >= t.hi;
-    if (n >= t.hi * (t.each ? 2 : 1)) { beep(2); return finishSet(w, t.hi); }
-    if (side && !s.turned) { s.turned = true; keep(w); beep(); }
+    if (n >= t.hi * (t.each ? 2 : 1)) { beep(2); flash(); return finishSet(w, t.hi); }
+    if (side && !s.turned) { s.turned = true; keep(w); beep(); flash(); }
     $('.clock', el).textContent = clock(side ? n - t.hi : n); $('.holdnote', el).textContent = side ? 'Now the other side' : n >= t.lo && t.hi > t.lo ? 'You\u2019ve reached your goal. Keep going if you can.' : `Aim for ${goal(w.ex[s.e].target)}`;
   }
 }
@@ -76,7 +73,7 @@ const steps = (x, open) => { const h = howTo(x); return h.length ? `<details cla
 const bar = (w) => `<div class="route" role="img" aria-label="${w.ex.filter((x) => x.sets.every((s) => s.ok)).length} of ${w.ex.length} exercises finished">${w.ex.map((x) => `<i><b style="width:${(x.sets.filter((s) => s.ok).length / x.sets.length) * 100}%"></b></i>`).join('')}</div>`;
 const rester = (x, label) => `<div class="resty"><div><span>${label}</span><span class="step"><button data-s="less" aria-label="15 seconds less rest" ${x.rest ? '' : 'disabled'}>\u2212</button><b class="restlen" aria-live="polite">${clock(x.rest)}</b><button data-s="more" aria-label="15 seconds more rest" ${x.rest >= REST_MAX ? 'disabled' : ''}>+</button></span></div><button class="link" data-s="all">Use this for every exercise</button></div>`;
 const routine = (w, e) => `<details class="how"><summary>Today\u2019s routine</summary><ul class="lines">${w.ex.map((x, i) => { const n = x.sets.filter((s) => s.ok).length; return `<li><button class="name" data-s="jump" data-i="${i}" ${i === e ? 'aria-current="step"' : ''} ${n === x.sets.length ? 'disabled' : ''}>${esc(x.name)}<small>${MUSCLES[x.group].name}</small></button><span class="dose">${n === x.sets.length ? 'Done' : `${n} of ${x.sets.length} sets`}</span></li>`; }).join('')}</ul></details>
-  <div class="row"><button class="link" data-s="sound">${store.local('quiet') ? 'Turn sound on' : 'Turn sound off'}</button><button class="link" data-s="regular">Switch to regular mode</button></div>`;
+  <div class="row">${soundWorks() ? `<button class="link" data-s="sound">${store.local('quiet') ? 'Turn sound on' : 'Turn sound off'}</button>` : ''}<button class="link" data-s="regular">Switch to regular mode</button></div>`;
 
 export function simView(root, a) {
   app = a; el = root; let w = live(); if (!w) { location.hash = 'body'; return; }
@@ -106,7 +103,7 @@ export function simView(root, a) {
   }
   el.oninput = (e) => { const f = { skg: 'kg', sreps: 'reps' }[e.target.id]; if (!f) return; const c = live(), v = num(e.target.value); c.ex[c.sim.e].sets[c.sim.j][f] = v == null ? null : f === 'kg' ? v / u.k : v; keep(c); };
   el.onclick = (e) => {
-    const b = e.target.closest('[data-s]'); if (!b || b.dataset.act) return; wakeAudio(); w = live(); s = w?.sim; if (!s) return;
+    const b = e.target.closest('[data-s]'); if (!b || b.dataset.act) return; if (!store.local('quiet') || b.dataset.s === 'sound') readySound(); w = live(); s = w?.sim; if (!s) return;
     const run = {
       swap: () => openSwap(s.step === 'rest' ? s.next.e : s.e, lastSets, () => { if (location.hash === '#sim') { simView(el, app); $('[data-s=swap]', el)?.focus({ preventScroll: true }); } else location.hash = 'sim'; }),
       done: () => finishSet(w), hold: () => go(w, { ...s, step: 'hold', t0: Date.now() }), stop: () => { const t = timed(w.ex[s.e].target), n = Math.round((Date.now() - s.t0) / 1000); finishSet(w, Math.max(1, Math.min(n, t.hi))); },
