@@ -9,7 +9,7 @@ export const profile = () => store.get('profile'), plan = () => store.get('plan'
 export const week = (p = plan()) => (p?.startedAt ? Math.max(1, Math.floor((Date.now() - p.startedAt) / 6048e5) + 1) : 1);
 let last, key;
 export function bodies(model) {
-  const p = { ...STARTER, ...profile() }, pl = { ...STARTER_PLAN, ...plan() }, k = JSON.stringify([p, pl]);
+  const p = { ...STARTER, ...profile() }, pl = { ...STARTER_PLAN, ...plan() }, k = JSON.stringify([p, pl], (n, v) => (n === 'rest' ? undefined : v)); // rest lengths don't change the body
   if (k === key) return last; key = k;
   const typical = model.typical(p), given = Object.fromEntries(MEASURES.concat('shoulders').filter((n) => p.m?.[n]).map((n) => [n, p.m[n]]));
   const real = Object.keys(given).length >= 3;
