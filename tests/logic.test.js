@@ -72,6 +72,50 @@ test('timed sets are told apart from counted ones', () => {
   for (const t of ['3 x 6-12', '3 x 20 taps', '3 x as many as you can', '3 x 8 each side']) assert.equal(timed(t), null, t); assert.equal(goal('3 x 6-12'), '6-12');
 });
 test('every exercise in a plan has muscles to highlight', () => { for (const [g, m] of Object.entries(MUSCLES)) for (const e of [...m.body, ...m.db, ...m.gym]) { const w = worked(e.move, g); assert.equal(w.main, g); for (const a of w.also) assert.ok(MUSCLES[a], a); } });
+import { advise, aimFor, fill, carry, choose, onKeep } from '../src/logic/advice.js';
+const LB = 2.20462, NOW = 1e12, DAY = 864e5, press = { name: 'Dumbbell bench press', group: 'chest', target: '3 x 6-12' };
+const log = (days, x, sets, o = {}) => ({ at: NOW - days * DAY, ...o, ex: [{ name: x.name, sets: sets.map(([lb, reps]) => ({ kg: lb / LB, reps })) }] });
+const ask = (x, logs, o = {}) => advise(x, 3, logs, { unit: 'lb', now: NOW, ...o }), lbs = (l) => l.map((s) => Math.round(s.kg * LB * 10) / 10);
+test('weight goes up only after every set reaches the top of the range', () => {
+  const up = ask(press, [log(3, press, [[50, 12], [50, 12], [50, 12]])]); assert.equal(up.kind, 'up'); assert.deepEqual(lbs(up.sets), [55, 55, 55]); assert.deepEqual(lbs(up.keep), [50, 50, 50]); assert.ok(up.sets.every((s) => s.reps >= 6 && s.reps < 12));
+  const stay = ask(press, [log(3, press, [[50, 12], [50, 11], [50, 9]])]); assert.equal(stay.kind, 'reps'); assert.deepEqual(lbs(stay.sets), [50, 50, 50]); assert.deepEqual(stay.sets.map((s) => s.reps), [12, 12, 10]);
+  assert.equal(ask(press, [log(3, press, [[50, 12]])]).kind, 'hold', 'one good set is not enough');
+});
+test('a big jump waits for two extra reps, and warm-up sets stay put', () => {
+  const at = (r) => ask(press, [log(3, press, [[20, r], [20, r], [20, r]])]); assert.equal(at(12).kind, 'reps'); assert.equal(at(12).sets[0].reps, 13); assert.equal(at(14).kind, 'up');
+  assert.deepEqual(lbs(ask(press, [log(3, press, [[30, 12], [60, 12], [60, 12]])]).sets), [30, 65, 65]);
+});
+test('steps fit the equipment', () => {
+  const squat = { name: 'Barbell squat', group: 'quads', target: '3 x 6-12' }, s = (lb) => lbs(ask(squat, [log(3, squat, [[lb, 14], [lb, 14], [lb, 14]])]).sets)[0]; assert.equal(s(200), 210); assert.equal(s(60), 65); assert.equal(s(47), 50);
+  const kg = advise(press, 3, [{ at: NOW - DAY, ex: [{ name: press.name, sets: [1, 2, 3].map(() => ({ kg: 22, reps: 12 })) }] }], { unit: 'kg', now: NOW }); assert.equal(kg.sets[0].kg, 24); assert.match(kg.title, /24 kg/);
+});
+test('missing twice, a long break and easy weeks all hold back', () => {
+  const miss = (d) => log(d, press, [[50, 5], [50, 4], [50, 4]]); assert.equal(ask(press, [miss(3)]).kind, 'hold'); const down = ask(press, [miss(3), miss(6)]); assert.equal(down.kind, 'down'); assert.equal(lbs(down.sets)[0], 45);
+  const good = (d, o) => log(d, press, [[50, 12], [50, 12], [50, 12]], o); assert.equal(ask(press, [good(30)]).kind, 'back'); assert.equal(lbs(ask(press, [good(30)]).sets)[0], 45); assert.equal(lbs(ask(press, [good(3)], { easy: true }).sets)[0], 50);
+  assert.equal(ask(press, [log(3, press, [[50, 6]], { easy: true }), good(10)]).kind, 'up', 'an easy week does not undo progress');
+});
+test('exercises without weight get reps, time or a harder move', () => {
+  const x = (name, target) => ({ name, group: 'abs', target }), a = (e, r) => ask(e, [log(3, e, [[0, r], [0, r], [0, r]])]);
+  assert.equal(a(x('Push-up', '3 x 8-15'), 10).sets[0].reps, 11); assert.equal(a(x('Push-up', '3 x 8-15'), 15).kind, 'harder'); assert.equal(a(x('Pull-up', '3 x as many as you can'), 7).sets[0].reps, 8);
+  assert.equal(a(x('Plank', '3 x 20-60 s'), 30).sets[0].reps, 35); assert.equal(ask(x('Push-up', '3 x 8-15'), []), null); assert.equal(ask(press, []).kind, 'first'); assert.equal(a(press, 12).kind, 'ask');
+});
+test('the same exercise trained for other reps keeps its own history', () => {
+  const l = (d, aim, lb, r) => { const g = log(d, press, [[lb, r], [lb, r], [lb, r]]); g.ex[0].aim = aim; return g; }; assert.equal(lbs(ask(press, [l(2, '10-15', 40, 12), l(5, '6-12', 60, 8)]).sets)[0], 60);
+});
+test('a typed weight carries on, but never over another typed one', () => {
+  const sets = fill([{ kg: 25 }, { kg: 25 }, { kg: 25 }]); sets[0].kg = 20; sets[0].ok = true; carry(sets, 0); assert.deepEqual(sets.map((s) => s.kg), [20, 20, 20]);
+  sets[1].kg = 22; sets[2].kg = 30; sets[1].ok = true; carry(sets, 1); assert.equal(sets[2].kg, 30);
+  const fresh = fill([{ kg: null }, { kg: null }]); fresh[0].kg = 10; fresh[0].ok = true; carry(fresh, 0); assert.equal(fresh[1].kg, 10);
+});
+test('keeping the old weight changes the aim with it', () => {
+  const a = ask(press, [log(3, press, [[50, 12], [50, 12], [50, 12]])]), x = { sets: fill(a.sets) }; assert.equal(onKeep(x, a), false); assert.ok(aimFor(a, 0, x.sets[0].kg) < 12);
+  choose(x, a.keep); assert.equal(onKeep(x, a), true); assert.equal(aimFor(a, 0, x.sets[0].kg), 12); assert.equal(aimFor(a, 0, 5), null);
+});
+test('every exercise in every plan gets advice after one workout', () => {
+  for (const equip of Object.keys(EQUIPMENT)) for (const goal of Object.keys(GOALS)) for (const s of buildPlan({ days: 5, equip, goal })) for (const i of s.items) for (const r of [1, 5, 12, 60]) for (const lb of [0, 5, 45, 200]) {
+    const x = { ...i, target: `${i.sets} x ${i.reps}` }, a = advise(x, i.sets, [log(3, x, [[lb, r], [lb, r]])], { now: NOW }); assert.ok(a.title && a.why && a.sets.length === i.sets, i.name); assert.doesNotMatch(a.title + a.why + a.last, /NaN|Infinity|undefined|null/, i.name); for (const q of a.sets) assert.ok(q.kg == null || q.kg >= 0);
+  }
+});
 import { canMix } from '../src/ui/sound.js';
 test('the app only makes sound where it can mix with other apps', () => {
   const ios = { userAgent: 'iPhone', audioSession: { type: 'auto' } }; assert.equal(canMix(ios), true); assert.equal(ios.audioSession.type, 'ambient');
