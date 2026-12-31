@@ -7,6 +7,7 @@ import { MUSCLES, EQUIPMENT } from '../src/data/exercises.js';
 import { buildPlan, weeklySets } from '../src/logic/plan.js';
 import { project, targets, bodyFat, GOALS } from '../src/logic/nutrition.js';
 import { reach } from '../src/scan/measure.js';
+import { DISHES, search, total } from '../src/data/dishes.js';
 
 const dir = new URL('../public/assets/', import.meta.url), bin = fs.readFileSync(new URL('body.bin', dir));
 const model = new BodyModel(JSON.parse(fs.readFileSync(new URL('body.json', dir))), bin.buffer.slice(bin.byteOffset, bin.byteOffset + bin.length));
@@ -42,4 +43,18 @@ test('an outline finds the body it came from, through shorts, a covering arm and
   for (const [seg, fs] of [['torso', [0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1]], ['thigh', [0.3, 0.5, 0.7, 0.88]], ['shin', [0.2, 0.3, 0.5]]]) for (const f of fs) { const c = model.cut(P, model.levelY(P, seg, f), seg !== 'torso', yaw), shorts = (seg === 'thigh' && f < 0.8) || (seg === 'torso' && f > 0.85), arm = seg === 'torso' && f < 0.6; outline.push({ seg, f, yaw, w: c[0] * cm * (shorts ? 1.18 : 1), over: shorts ? 0.12 : 0, d: c[1] * cm * (arm ? 1.3 : shorts ? 1.15 : 1), overD: arm ? 0.06 : shorts ? 0.12 : 0 }); }
   const got = model.measure(model.shape(model.fit({ sex: 'male', height, weight, outline })), 'male', height), want = model.measure(P, 'male', height);
   for (const k of ['chest', 'waist', 'hips', 'thigh', 'calf']) assert.ok(Math.abs(got[k] / want[k] - 1) < (k === 'thigh' ? 0.08 : 0.05), `${k} ${got[k]} vs ${want[k]}`);
+});
+test('every food has believable values and its own id', () => {
+  assert.equal(new Set(DISHES.map((d) => d.id)).size, DISHES.length);
+  for (const d of DISHES) if (!['Beer', 'Wine'].includes(d.name)) assert.ok(Math.abs(d.p * 4 + d.c * 4 + d.f * 9 - d.kcal) <= Math.max(30, d.kcal * 0.12), `${d.name}: ${d.kcal}`); // alcohol has calories of its own
+});
+test('typed names find the right food', () => { assert.equal(search('crème')[0].name, 'Flan'); assert.equal(search('moros')[0].name, 'Black beans and rice'); assert.equal(search('white rice')[0].name, 'White rice, cooked'); assert.equal(search('').length, 0); });
+test('a logged day adds up, with old foods, scanned dishes and typed ones', () => {
+  const day = [{ f: 'f0', w: 'b', n: 2 }, { f: 'd-tacos', w: 'l', n: 1.5 }, { own: { name: 'Mine', serving: '1', kcal: 100, p: 5, c: 0, f: 0 }, w: 's', n: 1 }, { f: 'gone', w: 's', n: 1 }];
+  assert.equal(total(day, 'kcal'), 143 * 2 + 720 + 100); assert.equal(total(day, 'p'), 26 + 41 + 5);
+});
+test('the food reader knows every food in the list, and nothing else', () => {
+  const at = new URL('../public/food/', import.meta.url), info = JSON.parse(fs.readFileSync(new URL('names.json', at)));
+  assert.deepEqual([...new Set(info.ids.filter(Boolean))].sort(), DISHES.map((d) => d.id).sort(), 'run tools/food_model.py after changing the food names');
+  assert.equal(fs.statSync(new URL('names.bin', at)).size, info.ids.length * info.size);
 });

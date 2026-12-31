@@ -5,6 +5,7 @@ A workout web app built around a 3D figure of your own body. Tap a muscle to tra
 - **Body scan**: a front and a side photo are read on the device (MediaPipe pose model, served by this app). Photos are never uploaded or stored. You can also type tape measurements.
 - **Projection**: average results for your size, experience, program and calorie target, shown on a stylised figure. It is an estimate, not a promise or medical advice.
 - **Program, exercises, meals, calories, progress**: a weekly plan, a workout logger with rest timer, meal builder and charts.
+- **Meal scan**: take a photo of a meal, tap each food on it, check the name and set the portion. The food model runs on the device, so photos are never uploaded or stored. The first scan downloads about 38 MB, then it is kept for offline use. Calories are typical values for the portion chosen, not a measurement of the plate.
 - **iPhone and iPad**: one column on a phone, two on an upright iPad, three on a sideways iPad.
 
 ## Run it
@@ -22,7 +23,12 @@ Accounts are optional and use Firebase Authentication and Cloud Firestore.
 2. Publish the rules in `firestore.rules`. Each account can only read and write its own data.
 3. Register a web app and put its config in `src/config.js`. The config is an identifier, not a secret.
 
-Synced: profile and measurements, plan, look, workout logs, weigh-ins, meals. Not synced: scan photos.
+Synced: profile and measurements, plan, look, workout logs, weigh-ins, meals. Not synced: body scan and meal photos.
+
+## Food list and model
+Foods and their values are in `src/data/foods.js` and `src/data/dishes.js`. The scan can only name foods in that list, and it knows them through `public/food/names.bin`. After adding or renaming a food, rebuild that file with `tools/food_model.py` (the steps are at the top of the script). `npm test` fails if the two don't match.
+
+On 696 photos from the Food-101 validation set, the first guess was right for 66% and one of the first four for 87%. Tapping one food on a full plate is harder than that, so the app shows other guesses and a search.
 
 ## Privacy
 Never commit photos or exported backups to this repository.
@@ -32,5 +38,7 @@ Body mesh and shape targets: [MakeHuman](https://github.com/makehumancommunity/m
 
 Muscle shapes, colours and borders: [Écorché](https://github.com/Charleeh/ecorche), CC BY-SA 4.0. Based on BodyParts3D, © The Database Center for Life Science, CC BY 4.0, and Z-Anatomy by Gauthier Kervyn, CC BY-SA 4.0. Changes: the muscles were warped onto the figure and baked into textures. The baked files `flesh.jpg`, `mnorm.jpg`, `snorm.jpg`, `groups.png` and the `relief` array in `body.bin` are shared under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Set `ECORCHE` to the path of `ecorche.glb` to rebuild them.
 
- Libraries: three.js (MIT), MediaPipe Tasks Vision and pose model (Apache 2.0), Firebase (Apache 2.0), Figtree (OFL).
+ Food recognition: [ViTamin-S](https://huggingface.co/jienengchen/ViTamin-S) (MIT), converted to 8-bit weights.
+
+Libraries: three.js (MIT), ONNX Runtime Web (MIT), MediaPipe Tasks Vision and pose model (Apache 2.0), Firebase (Apache 2.0), Figtree (OFL).
 Average lean-mass gain in the projection follows [Benito et al. 2020](https://pmc.ncbi.nlm.nih.gov/articles/PMC7068252/). Resting energy uses Mifflin-St Jeor, and body fat uses the US Navy tape method.

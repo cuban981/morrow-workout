@@ -8,6 +8,7 @@ import { bodies, profile, plan } from './me.js';
 import { MUSCLES, EQUIPMENT } from './data/exercises.js';
 import { POSES } from './body/poses.js';
 import { openSetup, savePlan, scanInterrupted } from './ui/setup.js';
+import { openMeal } from './ui/meal.js';
 import { weekView, workoutView, caloriesView, mealsView, progressView, youView, sideView, deltaTable, startWorkout, swapItem, weekText } from './ui/views.js';
 import { $, $$, esc, toast } from './ui/kit.js';
 
@@ -99,6 +100,7 @@ document.addEventListener('click', async (e) => {
   if (act === 'show') return showMove(ui.move && b.classList.contains('pill') ? ui.move : move, g);
   if (act === 'start') return startWorkout(s); if (act === 'swap') return swapItem(s, +i);
   if (act === 'copyweek') { try { await navigator.clipboard.writeText(weekText()); toast('Copied'); } catch { toast('Copying is blocked in this browser'); } return; }
+  if (act === 'meal') return openMeal({ base: BASE, onOpen: ctx().onOpen, onClose: ctx().onClose });
   if (!app.model) return toast('Still loading, one moment');
   const step = { setup: profile() ? (plan() ? 'scan' : 'program') : 'you', you: 'you', program: 'program', rescan: 'scan', tape: 'measure' }[act]; if (step) openSetup({ ...ctx(), step });
 });

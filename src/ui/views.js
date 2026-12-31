@@ -4,6 +4,8 @@ import { GOALS, ACTIVITY } from '../logic/nutrition.js';
 import { MUSCLES, EQUIPMENT } from '../data/exercises.js';
 import { DAYS, phase } from '../logic/plan.js';
 import { FOODS } from '../data/foods.js';
+import { foodOf, total } from '../data/dishes.js';
+import { WHEN } from './meal.js';
 import { sync, signIn, signUp, signOut, resetPassword, deleteAccount } from '../sync.js';
 import { $, $$, esc, mass, len, metric, MASS, LEN, num, toast, lineChart, niceDate, signed, chips, HAIRSTYLES, BEARDS, FUZZ } from './kit.js';
 
@@ -77,16 +79,17 @@ export function caloriesView(el, app) {
 }
 
 // ---------- Meals ----------
-const WHEN = { b: 'Breakfast', l: 'Lunch', d: 'Dinner', s: 'Snack' }; let mealAt = 'b', diet = '';
+let mealAt = 'b', diet = '';
 export function mealsView(el, app) {
   if (!profile()) { el.innerHTML = need('Meals'); return; }
-  const t = bodies(app.model).targets, id = today(), day = store.item('meals', id)?.items || [], byId = Object.fromEntries(FOODS.map((f) => [f.id, f]));
-  const sum = (k) => Math.round(day.reduce((s, i) => s + (byId[i.f]?.[k] || 0) * i.n, 0)), save = (items) => store.put('meals', id, { at: Date.now(), items });
+  const t = bodies(app.model).targets, id = today(), day = store.item('meals', id)?.items || [];
+  const sum = (k) => total(day, k), save = (items) => store.put('meals', id, { at: Date.now(), items });
   const meter = (n, v, g, u) => `<div><span>${n}</span><strong>${v.toLocaleString()}<small> of ${g.toLocaleString()} ${u}</small></strong><i class="bar"><b style="width:${Math.min(100, (v / g) * 100)}%"></b></i></div>`;
   const list = FOODS.filter((f) => f.when.includes(mealAt) && (!diet || (diet === 'v' ? 'vg'.includes(f.diet) && f.diet : f.diet === 'g')));
   el.innerHTML = `<div class="title"><h1>Meals</h1><button class="pill" data-m="suggest">Suggest a day</button></div>
+    <button class="primary scan" data-act="meal"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3.500L9 5.500h6L16.500 8H20v11H4z"/><circle cx="12" cy="13" r="3.500"/></svg>Scan a meal</button>
     <div class="macros four">${meter('Calories', sum('kcal'), t.kcal, '')}${meter('Protein', sum('p'), t.protein, 'g')}${meter('Carbs', sum('c'), t.carbs, 'g')}${meter('Fat', sum('f'), t.fat, 'g')}</div>
-    ${Object.entries(WHEN).map(([k, n]) => { const it = day.map((x, i) => ({ ...x, i })).filter((x) => x.w === k); return it.length ? `<section class="meal"><h2>${n}</h2><ul class="lines">${it.map((x) => `<li><span class="name">${esc(byId[x.f]?.name)}<small>${esc(byId[x.f]?.serving)}, ${Math.round(byId[x.f]?.kcal * x.n)} cal</small></span><span class="step"><button data-m="less" data-i="${x.i}" aria-label="Less ${esc(byId[x.f]?.name)}">\u2212</button><b>${x.n}</b><button data-m="more" data-i="${x.i}" aria-label="More ${esc(byId[x.f]?.name)}">+</button></span></li>`).join('')}</ul></section>` : ''; }).join('')}
+    ${Object.entries(WHEN).map(([k, n]) => { const it = day.map((x, i) => ({ ...x, i })).filter((x) => x.w === k).map((x) => ({ ...x, food: foodOf(x) })); return it.length ? `<section class="meal"><h2>${n}</h2><ul class="lines">${it.map((x) => `<li><span class="name">${esc(x.food.name)}<small>${esc(x.food.serving)}, ${Math.round(x.food.kcal * x.n)} cal</small></span><span class="step"><button data-m="less" data-i="${x.i}" aria-label="Less ${esc(x.food.name)}">\u2212</button><b>${x.n}</b><button data-m="more" data-i="${x.i}" aria-label="More ${esc(x.food.name)}">+</button></span></li>`).join('')}</ul></section>` : ''; }).join('')}
     ${day.length ? '<button class="ghost" data-m="clear">Clear today</button>' : ''}
     <h2>Add food</h2><div class="tabs" role="tablist">${Object.entries(WHEN).map(([k, n]) => `<button role="tab" aria-selected="${k === mealAt}" data-m="when" data-k="${k}">${n}</button>`).join('')}</div>
     <div class="tabs small" role="tablist">${[['', 'Everything'], ['v', 'Vegetarian'], ['g', 'Vegan']].map(([k, n]) => `<button role="tab" aria-selected="${k === diet}" data-m="diet" data-k="${k}">${n}</button>`).join('')}</div>
@@ -167,9 +170,9 @@ export function youView(el, app) {
 // ---------- Tablet side panel ----------
 export function sideView(el, app) {
   const p = profile(); if (!p || !plan()?.sessions) { el.innerHTML = '<section class="card"><h2>Your plan goes here</h2><p>After set-up, this side shows your next workout, today\u2019s food and your projection while you explore.</p></section>'; return; }
-  const b = bodies(app.model), n = nextSession(), t = b.targets, day = store.item('meals', today())?.items || [], by = Object.fromEntries(FOODS.map((f) => [f.id, f])), eat = (k) => Math.round(day.reduce((s, i) => s + (by[i.f]?.[k] || 0) * i.n, 0)), pr = b.pr;
+  const b = bodies(app.model), n = nextSession(), t = b.targets, day = store.item('meals', today())?.items || [], eat = (k) => total(day, k), pr = b.pr;
   el.innerHTML = `<section class="card"><h2>${n.in === 0 ? 'Today' : n.in === 1 ? 'Tomorrow' : DAYS[n.s.day]}: ${n.s.name}</h2><ul class="mini">${n.s.items.map((x) => `<li><button data-act="show" data-move="${x.move}" data-g="${x.group}">${esc(x.name)}</button><span>${x.sets} x ${esc(x.reps)}</span></li>`).join('')}</ul><button class="primary" data-act="start" data-s="${n.s.id}">Start workout</button></section>
-    <section class="card"><h2>Food today</h2><div class="macros two">${[['Calories', eat('kcal'), t.kcal, ''], ['Protein', eat('p'), t.protein, ' g']].map(([l, v, g, u]) => `<div><span>${l}</span><strong>${v.toLocaleString()}<small> of ${g.toLocaleString()}${u}</small></strong><i class="bar"><b style="width:${Math.min(100, (v / g) * 100)}%"></b></i></div>`).join('')}</div><a class="link" href="#meals">Add food</a></section>
+    <section class="card"><h2>Food today</h2><div class="macros two">${[['Calories', eat('kcal'), t.kcal, ''], ['Protein', eat('p'), t.protein, ' g']].map(([l, v, g, u]) => `<div><span>${l}</span><strong>${v.toLocaleString()}<small> of ${g.toLocaleString()}${u}</small></strong><i class="bar"><b style="width:${Math.min(100, (v / g) * 100)}%"></b></i></div>`).join('')}</div><div class="row"><button class="ghost" data-act="meal">Scan a meal</button><a class="link" href="#meals">Add food</a></div></section>
     <section class="card"><h2>Estimate for week ${pr.weeks}</h2>${deltaTable(b)}</section>`;
 }
 export function deltaTable(b) {
