@@ -8,7 +8,7 @@ import { bodies, profile, plan } from './me.js';
 import { MUSCLES, EQUIPMENT } from './data/exercises.js';
 import { POSES } from './body/poses.js';
 import { openSetup, savePlan, scanInterrupted } from './ui/setup.js';
-import { weekView, workoutView, caloriesView, mealsView, progressView, youView, sideView, deltaTable, startWorkout, swapItem, weekText } from './ui/views.js';
+import { weekView, workoutView, caloriesView, mealsView, progressView, youView, sideView, deltaTable, startWorkout, swapItem, weekText, claimText } from './ui/views.js';
 import { $, $$, esc, toast } from './ui/kit.js';
 
 const BASE = import.meta.env.BASE_URL, main = $('#main'), IDS = Object.keys(MUSCLES);
@@ -20,11 +20,14 @@ let fig;
 const VIEWS = { body: bodyView, week: weekView, workout: workoutView, calories: caloriesView, meals: mealsView, progress: progressView, you: youView };
 const route = () => (VIEWS[location.hash.slice(1)] ? location.hash.slice(1) : 'body');
 let shown, loadFailed = false;
+const NAMES = { week: 'My week', workout: 'My week', calories: 'Calories', meals: 'Meals', progress: 'Progress' };
+const wait = '<p class="lead">Loading\u2026</p>', signIn = '<button class="primary" data-act="signin">Sign in or create an account</button>';
 function render() {
   const r = route(), same = shown === r, y = scrollY, f = document.activeElement?.id, open = same ? $$('details', main).map((d) => d.open) : null;
   main.onclick = main.oninput = null; document.body.dataset.view = r;
   // these pages need the body model, which arrives a moment after the page does
-  if (!app.model && profile() && ['calories', 'meals', 'progress', 'you'].includes(r)) main.innerHTML = `<p class="lead">${loadFailed ? 'This page needs the body model, which could not load. Check your connection and reload.' : 'Loading\u2026'}</p>`;
+  if (sync.locked && r !== 'body' && (r !== 'you' || !sync.ready)) main.innerHTML = sync.ready ? `<section class="empty"><h1>${NAMES[r]}</h1><p>Sign in to see this. Your body, program and logs are only shown when you are signed in.</p>${signIn}</section>` : wait;
+  else if (!app.model && profile() && ['calories', 'meals', 'progress', 'you'].includes(r)) main.innerHTML = `<p class="lead">${loadFailed ? 'This page needs the body model, which could not load. Check your connection and reload.' : 'Loading\u2026'}</p>`;
   else VIEWS[r](main, app);
   if (open && r !== 'body') $$('details', main).forEach((d, i) => { if (open[i] != null) d.open = open[i]; });
   if (app.model) { sideView($('#side'), app); const b = bodies(app.model); $('.under').innerHTML = profile() ? `<h2>${b.pr.weeks}-week estimate</h2>${deltaTable(b)}` : ''; }
@@ -34,9 +37,16 @@ function render() {
 }
 
 // ---------- Body page ----------
+function invite() {
+  if (profile() || !sync.ready) return '';
+  if (sync.locked) return `<div class="invite"><p><strong>This is a sample figure.</strong> Sign in to scan your body and see your own. Then press and hold to see where your program could take you.</p>${signIn}</div>`;
+  if (sync.status === 'syncing') return '<div class="invite"><p>Getting your body and program\u2026</p></div>';
+  if (store.unclaimed && !store.local('declined')) return `<div class="invite">${claimText}</div>`;
+  return '<div class="invite"><p><strong>This is a sample figure.</strong> Scan your body to make it you, then press and hold to see where your program could take you.</p><button class="primary" data-act="setup">Make it me</button></div>';
+}
 function bodyView(el) {
   const m = MUSCLES[ui.muscle], list = ui.tab === 'warm' ? m.warm : ui.tab === 'stretch' ? m.stretch : m[ui.equip];
-  el.innerHTML = `${profile() ? '' : '<div class="invite"><p><strong>This is a starter figure.</strong> Scan your body to make it you, then press and hold to see where your program could take you.</p><button class="primary" data-act="setup">Make it me</button></div>'}
+  el.innerHTML = `${invite()}
     <div class="title"><label class="muscle"><h1>${m.name}</h1><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg><select id="mus" aria-label="Muscle">${IDS.map((k) => `<option value="${k}" ${k === ui.muscle ? 'selected' : ''}>${MUSCLES[k].name}</option>`).join('')}</select></label><button class="pill" data-act="show" data-move="${list[Math.max(0, ui.open)]?.move}">${ui.move ? 'Stop the move' : 'Show the move'}</button></div>
     <div class="tabs" role="tablist">${[['warm', 'Warm-up'], ['main', 'Exercises'], ['stretch', 'Stretch']].map(([k, n]) => `<button role="tab" aria-selected="${ui.tab === k}" data-tab="${k}">${n}</button>`).join('')}</div>
     ${ui.tab === 'main' ? `<div class="tabs" role="tablist">${Object.entries(EQUIPMENT).map(([k, n]) => `<button role="tab" aria-selected="${ui.equip === k}" data-eq="${k}">${n}</button>`).join('')}</div>` : ''}
@@ -73,7 +83,7 @@ $('.controls').onclick = (e) => {
 };
 function hold(on) {
   if (!fig || fig.holding === on) return; fig.holding = on; fig.morphTo = on ? 1 : 0; document.body.classList.toggle('holding', on);
-  $('.badge').textContent = on ? `Estimate, week ${bodies(app.model).pr.weeks}` : ''; holdText(on); if (on) navigator.vibrate?.(12);
+  $('.badge').textContent = on ? `${profile() ? 'Estimate' : 'Sample estimate'}, week ${bodies(app.model).pr.weeks}` : ''; holdText(on); if (on) navigator.vibrate?.(12);
 }
 function gestures(cv) {
   let p = null, t;
@@ -97,6 +107,8 @@ $('#rest').onclick = (e) => { const r = e.target.dataset?.r; if (r === '0') rest
 document.addEventListener('click', async (e) => {
   const b = e.target.closest('[data-act]'); if (!b) return; const { act, move, g, s, i } = b.dataset;
   if (act === 'show') return showMove(ui.move && b.classList.contains('pill') ? ui.move : move, g);
+  if (act === 'signin' || sync.locked) { location.hash = 'you'; return; } // everything below is personal
+  if (act === 'claim') { store.claim(); return toast('Added to your account'); } if (act === 'decline') { store.local('declined', true); return render(); }
   if (act === 'start') return startWorkout(s); if (act === 'swap') return swapItem(s, +i);
   if (act === 'copyweek') { try { await navigator.clipboard.writeText(weekText()); toast('Copied'); } catch { toast('Copying is blocked in this browser'); } return; }
   if (!app.model) return toast('Still loading, one moment');
@@ -104,7 +116,7 @@ document.addEventListener('click', async (e) => {
 });
 function afterSetup(reveal) { ui.equip = plan()?.equip || ui.equip; if (reveal) { location.hash = 'body'; scrollTo(0, 0); fig?.face(0); toast('That\u2019s you. Press and hold the figure to look ahead.'); } }
 
-function holdText(on) { const w = bodies(app.model).pr.weeks; $('#hold b').textContent = on ? `Your ${w}-week estimate` : 'Press and hold'; $('#hold span').textContent = on ? 'let go to return to today' : `to see your ${w}-week estimate`; }
+function holdText(on) { const w = bodies(app.model).pr.weeks, who = profile() ? 'Your' : 'A sample'; $('#hold b').textContent = on ? `${who} ${w}-week estimate` : 'Press and hold'; $('#hold span').textContent = on ? 'let go to return to today' : `to see ${who.toLowerCase()} ${w}-week estimate`; }
 let bodyKey;
 function refreshBody() {
   if (!fig) return; const b = bodies(app.model), look = store.get('look');
@@ -113,14 +125,17 @@ function refreshBody() {
   holdText();
 }
 let queued; const typing = () => /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName) && main.contains(document.activeElement);
-store.onChange((k, remote) => { if (k === 'local') return; clearTimeout(queued); queued = setTimeout(() => { refreshBody(); if (remote && typing()) return; if (route() === 'workout' && remote) return; render(); }, 0); });
-sync.onChange(() => { if (route() === 'you' && !typing()) render(); });
+// Someone signed in or out: close anything that was open for the last person, and start from what this one may see.
+function switched() { hold(false); $('#sheet').open && $('#sheet').close(); rest(0); $('#toast').className = ''; $('#toast').innerHTML = ''; ui.equip = store.local('equip') || plan()?.equip || 'body'; clearTimeout(queued); refreshBody(); render(); }
+store.onChange((k, remote) => { if (k === 'all') return switched(); if (k === 'local') return; clearTimeout(queued); queued = setTimeout(() => { refreshBody(); if (remote && typing()) return; if (route() === 'workout' && remote) return; render(); }, 0); });
+sync.onChange(() => { if ((route() === 'you' && !typing()) || (route() === 'body' && !profile())) render(); });
 addEventListener('hashchange', () => { document.body.classList.remove('peek'); render(); });
 
 (async () => {
   try { render(); } catch (e) { console.error(e); } startSync().catch((e) => console.warn('sync', e));
   try {
     app.model = await loadModel(BASE + 'assets/'); const f = new Figure($('#fig'), app.model); await f.init(BASE + 'assets/'); fig = app.fig = f;
+    await Promise.race([sync.known, new Promise((r) => setTimeout(r, 4000))]); // so a signed-in person doesn't see the sample first
     refreshBody(); f.select(f.groups.indexOf(ui.muscle)); if (f.reduced) f.auto = false; gestures($('#fig')); ctl(); render(); $('.loading').remove(); document.body.classList.add('ready');
     if (scanInterrupted() && profile()) openSetup({ ...ctx(), step: 'scan', err: 'Your phone reloaded the page while the camera was open. Take the photos in the Camera app first, then choose them here.' });
   } catch (e) { console.error(e); loadFailed = true; render(); if ($('.loading')) $('.loading').textContent = 'The 3D figure could not load on this device. The rest of the app still works.'; }

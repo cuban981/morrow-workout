@@ -1,13 +1,18 @@
 // Everything the app remembers. Lives in this browser, and is what sync sends to the person's own account.
+// Each account has its own saved copy here, and it is only opened while that account is signed in. Signed out, the store is empty and nothing is saved.
+import { firebaseConfig } from './config.js';
 // Settings sections: newest edit wins. Collections: merged entry by entry, so two devices can both add things.
-const KEY = 'morrow.v1';
+const OLD = 'morrow.v1', own = (id) => `morrow.u.${id}`; // OLD holds what was saved before accounts, or everything when accounts are off
 export const SETTINGS = ['profile', 'plan', 'look'], COLLECTIONS = ['logs', 'body', 'meals'];
 const blank = () => ({ profile: { t: 0, v: null }, plan: { t: 0, v: null }, look: { t: 0, v: {} }, logs: {}, body: {}, meals: {}, local: {} });
-let data = blank(), persisted = true;
-try { const s = JSON.parse(localStorage.getItem(KEY)); if (s) data = { ...blank(), ...s }; } catch { persisted = false; }
+let persisted = true, key = firebaseConfig ? null : OLD;
+const read = (k) => { try { const s = JSON.parse(localStorage.getItem(k)); return s && { ...blank(), ...s }; } catch { return null; } };
+const drop = (k) => { try { localStorage.removeItem(k); } catch { /* storage is blocked */ } };
+const join = (a, b) => { for (const k of [...SETTINGS, ...COLLECTIONS]) a[k] = merge(k, a[k], b[k]); return a; };
+let data = (key && read(key)) || blank();
 const subs = new Set();
 function save(section, remote) {
-  try { localStorage.setItem(KEY, JSON.stringify(data)); persisted = true; } catch { persisted = false; }
+  if (key) try { localStorage.setItem(key, JSON.stringify(data)); persisted = true; } catch { persisted = false; }
   for (const f of subs) f(section, remote);
 }
 export const store = {
@@ -22,7 +27,16 @@ export const store = {
   local: (k, v) => (v === undefined ? data.local[k] : ((data.local[k] = v), save('local'))),
   raw: (k) => data[k],
   merge(k, remote) { const m = merge(k, data[k], remote); if (JSON.stringify(m) !== JSON.stringify(data[k])) { data[k] = m; save(k, true); } return m; },
-  clear() { const o = data.local.device; data = blank(); data.local.device = o; save('all', true); },
+  open(id) {
+    key = own(id); data = read(key) || blank(); const old = read(OLD);
+    if (old?.local.owner === id) { const { owner, ...local } = old.local; join(data, old); data.local = { ...local, ...data.local }; }
+    save('all', true); if (old?.local.owner === id && persisted) drop(OLD);
+  },
+  close() { key = null; data = blank(); save('all', true); },
+  forget(id) { if (key === own(id)) store.close(); drop(own(id)); },
+  // Saved here before accounts existed, and not yet tied to anyone. Only the person can say it is theirs.
+  get unclaimed() { const o = key && key !== OLD && read(OLD); return !!o && !o.local.owner && !!(o.profile.v || o.plan.v || COLLECTIONS.some((k) => Object.keys(o[k]).length)); },
+  claim() { if (!store.unclaimed) return; const o = read(OLD); join(data, o); data.local = { ...o.local, ...data.local, declined: undefined }; [...SETTINGS, ...COLLECTIONS].forEach((k) => save(k)); if (persisted) drop(OLD); },
   export: () => JSON.stringify({ app: 'morrow', v: 1, ...data, local: undefined }, null, 1),
   import(text) { const d = JSON.parse(text); if (d.app !== 'morrow') throw new Error('Not a Morrow backup'); for (const k of [...SETTINGS, ...COLLECTIONS]) if (d[k]) { data[k] = merge(k, data[k], d[k]); save(k); } },
 };
