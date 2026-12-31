@@ -19,7 +19,7 @@ npm run build    # output in dist/
 Pushing to `main` builds and publishes to GitHub Pages (Settings > Pages > Source: GitHub Actions).
 
 ## Accounts and sync
-Accounts use Firebase Authentication and Cloud Firestore. While they are on, people sign in before they can scan, and personal information is only shown when signed in. Signed out, the app shows a sample figure and the exercises. Without a config the app runs without accounts and saves in the browser.
+Accounts use Firebase Authentication and Cloud Firestore. While they are on, people sign in before they can scan, and personal information is only shown when signed in. Signed out, the app is a working demo: a made-up male or female sample person (`src/demo.js`) with a program, logs and meals. Changes to the demo stay in that browser tab and never reach an account. Without a config the app runs without accounts and saves in the browser.
 1. Create a Firebase project, enable Email/password sign-in, and create a Firestore database in production mode.
 2. Publish the rules in `firestore.rules`. Each account can only read and write its own data.
 3. Register a web app and put its config in `src/config.js`. The config is an identifier, not a secret.

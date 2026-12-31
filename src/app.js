@@ -9,9 +9,9 @@ import { MUSCLES, EQUIPMENT } from './data/exercises.js';
 import { POSES } from './body/poses.js';
 import { openSetup, savePlan, scanInterrupted } from './ui/setup.js';
 import { openMeal } from './ui/meal.js';
-import { weekView, workoutView, caloriesView, mealsView, progressView, youView, sideView, deltaTable, startWorkout, startCard, swapItem, weekText, claimText } from './ui/views.js';
+import { weekView, workoutView, caloriesView, mealsView, progressView, youView, sideView, deltaTable, startWorkout, startCard, swapItem, weekText, claimText, samplePick } from './ui/views.js';
 import { simView, leaveSim } from './ui/sim.js';
-import { $, $$, esc, toast } from './ui/kit.js';
+import { $, $$, esc, toast, hairOf } from './ui/kit.js';
 
 const BASE = import.meta.env.BASE_URL, main = $('#main'), IDS = Object.keys(MUSCLES);
 const ui = { muscle: 'chest', tab: 'main', equip: store.local('equip') || plan()?.equip || 'body', open: -1, move: null, mode: 'skin' };
@@ -22,7 +22,6 @@ let fig;
 const VIEWS = { body: bodyView, week: weekView, workout: workoutView, sim: simView, calories: caloriesView, meals: mealsView, progress: progressView, you: youView };
 const route = () => (VIEWS[location.hash.slice(1)] ? location.hash.slice(1) : 'body');
 let shown, loadFailed = false;
-const NAMES = { week: 'My week', workout: 'My week', sim: 'Workout', calories: 'Calories', meals: 'Meals', progress: 'Progress' };
 const wait = '<p class="lead">Loading\u2026</p>', signIn = '<button class="primary" data-act="signin">Sign in or create an account</button>';
 function render() {
   const r = route(), same = shown === r, y = scrollY, f = document.activeElement?.id, open = same ? $$('details', main).map((d) => d.open) : null;
@@ -30,9 +29,10 @@ function render() {
   if (!same && shown && fig?.move && r !== 'body') stopMove();
   main.onclick = main.oninput = null; document.body.dataset.view = r;
   // these pages need the body model, which arrives a moment after the page does
-  if (sync.locked && r !== 'body' && (r !== 'you' || !sync.ready)) main.innerHTML = sync.ready ? `<section class="empty"><h1>${NAMES[r]}</h1><p>Sign in to see this. Your body, program and logs are only shown when you are signed in.</p>${signIn}</section>` : wait;
+  if (!sync.ready && r !== 'body') main.innerHTML = wait;
   else if (!app.model && profile() && ['calories', 'meals', 'progress', 'you'].includes(r)) main.innerHTML = `<p class="lead">${loadFailed ? 'This page needs the body model, which could not load. Check your connection and reload.' : 'Loading\u2026'}</p>`;
   else VIEWS[r](main, app);
+  if (sync.ready && sync.locked && !['body', 'you', 'sim'].includes(r)) main.insertAdjacentHTML('afterbegin', '<p class="demo"><span><strong>Demo.</strong> A sample person, not you.</span><button class="link" data-act="signin">Sign in</button></p>');
   if (open && r !== 'body') $$('details', main).forEach((d, i) => { if (open[i] != null) d.open = open[i]; });
   if (app.model) { sideView($('#side'), app); const b = bodies(app.model); $('.under').innerHTML = profile() ? `<h2>${b.pr.weeks}-week estimate</h2>${deltaTable(b)}` : ''; }
   $$('nav a, .me').forEach((a) => { if (a.hash === '#' + r || (r === 'workout' && a.hash === '#week')) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
@@ -42,15 +42,16 @@ function render() {
 
 // ---------- Body page ----------
 function invite() {
-  if (profile() || !sync.ready) return '';
-  if (sync.locked) return `<div class="invite"><p><strong>This is a sample figure.</strong> Sign in to scan your body and see your own. Then press and hold to see where your program could take you.</p>${signIn}</div>`;
+  if (!sync.ready) return '';
+  if (sync.locked) return `<div class="invite"><p><strong>This is a demo with a sample person.</strong> Try anything, no account needed. Changes are not kept after you close the app.</p><div class="row">${samplePick()}${signIn}</div></div>`;
+  if (profile()) return '';
   if (sync.status === 'syncing') return '<div class="invite"><p>Getting your body and program\u2026</p></div>';
   if (store.unclaimed && !store.local('declined')) return `<div class="invite">${claimText}</div>`;
   return '<div class="invite"><p><strong>This is a sample figure.</strong> Scan your body to make it you, then press and hold to see where your program could take you.</p><button class="primary" data-act="setup">Make it me</button></div>';
 }
 function bodyView(el) {
   const m = MUSCLES[ui.muscle], list = ui.tab === 'warm' ? m.warm : ui.tab === 'stretch' ? m.stretch : m[ui.equip];
-  el.innerHTML = `${invite()}${sync.locked ? '' : startCard(ui.session)}
+  el.innerHTML = `${invite()}${startCard(ui.session)}
     <div class="title"><label class="muscle"><h1>${m.name}</h1><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg><select id="mus" aria-label="Muscle">${IDS.map((k) => `<option value="${k}" ${k === ui.muscle ? 'selected' : ''}>${MUSCLES[k].name}</option>`).join('')}</select></label><button class="pill" data-act="show" data-move="${list[Math.max(0, ui.open)]?.move}">${ui.move ? 'Stop the move' : 'Show the move'}</button></div>
     <div class="tabs" role="tablist">${[['warm', 'Warm-up'], ['main', 'Exercises'], ['stretch', 'Stretch']].map(([k, n]) => `<button role="tab" aria-selected="${ui.tab === k}" data-tab="${k}">${n}</button>`).join('')}</div>
     ${ui.tab === 'main' ? `<div class="tabs" role="tablist">${Object.entries(EQUIPMENT).map(([k, n]) => `<button role="tab" aria-selected="${ui.equip === k}" data-eq="${k}">${n}</button>`).join('')}</div>` : ''}
@@ -88,7 +89,7 @@ $('.controls').onclick = (e) => {
 };
 function hold(on) {
   if (!fig || fig.holding === on || (on && route() === 'sim')) return; fig.holding = on; fig.morphTo = on ? 1 : 0; document.body.classList.toggle('holding', on);
-  $('.badge').textContent = on ? `${profile() ? 'Estimate' : 'Sample estimate'}, week ${bodies(app.model).pr.weeks}` : ''; holdText(on); if (on) navigator.vibrate?.(12);
+  $('.badge').textContent = on ? `${profile() && !sync.locked ? 'Estimate' : 'Sample estimate'}, week ${bodies(app.model).pr.weeks}` : ''; holdText(on); if (on) navigator.vibrate?.(12);
 }
 function gestures(cv) {
   let p = null, t;
@@ -109,10 +110,12 @@ function rest(s) { const el = $('#rest'); clearInterval(restT); if (!s) { el.hid
 $('#rest').onclick = (e) => { const r = e.target.dataset?.r; if (r === '0') rest(0); else if (r) restEnd += r * 1000; };
 
 // ---------- Shared actions ----------
+const MINE = ['setup', 'you', 'rescan', 'tape', 'claim', 'decline']; // a person's own body and details need an account; the demo only has sample people
 document.addEventListener('click', async (e) => {
   const b = e.target.closest('[data-act]'); if (!b) return; const { act, move, g, s, i } = b.dataset;
   if (act === 'show') return showMove(ui.move && b.classList.contains('pill') ? ui.move : move, g);
-  if (act === 'signin' || sync.locked) { location.hash = 'you'; return; } // everything below is personal
+  if (act === 'sample') { if (s !== store.demo) { stopMove(); store.showSample(s); } return; }
+  if (act === 'signin' || (sync.locked && MINE.includes(act))) { if (act !== 'signin') toast('That needs an account. This is the demo.'); if (route() === 'you') { scrollTo(0, 0); $('#em')?.focus(); } else location.hash = 'you'; return; }
   if (act === 'claim') { store.claim(); return toast('Added to your account'); } if (act === 'decline') { store.local('declined', true); return render(); }
   if (act === 'start') return startWorkout(s, b.dataset.mode); if (act === 'swap') return swapItem(s, +i);
   if (act === 'copyweek') { try { await navigator.clipboard.writeText(weekText()); toast('Copied'); } catch { toast('Copying is blocked in this browser'); } return; }
@@ -122,12 +125,12 @@ document.addEventListener('click', async (e) => {
 });
 function afterSetup(reveal) { ui.equip = plan()?.equip || ui.equip; if (reveal) { location.hash = 'body'; scrollTo(0, 0); fig?.face(0); toast('That\u2019s you. Press and hold the figure to look ahead.'); } }
 
-function holdText(on) { const w = bodies(app.model).pr.weeks, who = profile() ? 'Your' : 'A sample'; $('#hold b').textContent = on ? `${who} ${w}-week estimate` : 'Press and hold'; $('#hold span').textContent = on ? 'let go to return to today' : `to see ${who.toLowerCase()} ${w}-week estimate`; }
+function holdText(on) { const w = bodies(app.model).pr.weeks, who = profile() && !sync.locked ? 'Your' : 'A sample'; $('#hold b').textContent = on ? `${who} ${w}-week estimate` : 'Press and hold'; $('#hold span').textContent = on ? 'let go to return to today' : `to see ${who.toLowerCase()} ${w}-week estimate`; }
 let bodyKey;
 function refreshBody() {
   if (!fig) return; const b = bodies(app.model), look = store.get('look');
   if (bodyKey !== b) { bodyKey = b; fig.setBodies(b.now, b.later, b.p.sex, b.defNow, b.defLater); }
-  fig.setLook({ skin: look.skin || '#c08a64', hair: look.hair || '#17120f', hairStyle: look.hairStyle || (look.hairOn === false ? 'none' : 'short'), beard: look.beard || 'none', fuzz: look.fuzz || (b.p.sex === 'male' ? 'light' : 'none') });
+  fig.setLook({ skin: look.skin || '#c08a64', hair: look.hair || '#17120f', hairStyle: hairOf(look, b.p.sex), beard: look.beard || 'none', fuzz: look.fuzz || (b.p.sex === 'male' ? 'light' : 'none') });
   holdText();
 }
 let queued; const typing = () => /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName) && main.contains(document.activeElement);
@@ -143,7 +146,7 @@ addEventListener('hashchange', () => { document.body.classList.remove('peek'); r
     app.model = await loadModel(BASE + 'assets/'); const f = new Figure($('#fig'), app.model); await f.init(BASE + 'assets/'); fig = app.fig = f;
     await Promise.race([sync.known, new Promise((r) => setTimeout(r, 4000))]); // so a signed-in person doesn't see the sample first
     refreshBody(); if (route() !== 'sim') f.select(f.groups.indexOf(ui.muscle)); if (f.reduced) f.auto = false; gestures($('#fig')); ctl(); render(); $('.loading').remove(); document.body.classList.add('ready');
-    if (scanInterrupted() && profile()) openSetup({ ...ctx(), step: 'scan', err: 'Your phone reloaded the page while the camera was open. Take the photos in the Camera app first, then choose them here.' });
+    if (scanInterrupted() && profile() && !sync.locked) openSetup({ ...ctx(), step: 'scan', err: 'Your phone reloaded the page while the camera was open. Take the photos in the Camera app first, then choose them here.' });
   } catch (e) { console.error(e); loadFailed = true; render(); if ($('.loading')) $('.loading').textContent = 'The 3D figure could not load on this device. The rest of the app still works.'; }
   if (import.meta.env.PROD && 'serviceWorker' in navigator) navigator.serviceWorker.register(BASE + 'sw.js').catch(() => {});
 })();
