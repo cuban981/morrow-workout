@@ -11,6 +11,7 @@ import { openSetup, savePlan, scanInterrupted } from './ui/setup.js';
 import { openMeal } from './ui/meal.js';
 import { weekView, workoutView, caloriesView, mealsView, progressView, youView, sideView, deltaTable, startWorkout, startCard, swapItem, weekText, claimText } from './ui/views.js';
 import { simView, leaveSim } from './ui/sim.js';
+import { startSound, flash } from './ui/sound.js';
 import { $, $$, esc, toast } from './ui/kit.js';
 
 const BASE = import.meta.env.BASE_URL, main = $('#main'), IDS = Object.keys(MUSCLES);
@@ -105,7 +106,7 @@ function gestures(cv) {
 
 // ---------- Rest timer ----------
 let restEnd = 0, restT;
-function rest(s) { const el = $('#rest'); clearInterval(restT); if (!s) { el.hidden = true; return; } restEnd = Date.now() + s * 1000; el.hidden = false; const tick = () => { const left = Math.ceil((restEnd - Date.now()) / 1000); if (left <= 0) { clearInterval(restT); el.hidden = true; navigator.vibrate?.([80, 60, 80]); toast('Rest is over. Next set.'); return; } $('span', el).textContent = `Rest ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`; }; tick(); restT = setInterval(tick, 250); }
+function rest(s) { const el = $('#rest'); clearInterval(restT); if (!s) { el.hidden = true; return; } restEnd = Date.now() + s * 1000; el.hidden = false; const tick = () => { const left = Math.ceil((restEnd - Date.now()) / 1000); if (left <= 0) { clearInterval(restT); el.hidden = true; flash(); toast('Rest is over. Next set.'); return; } $('span', el).textContent = `Rest ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`; }; tick(); restT = setInterval(tick, 250); }
 $('#rest').onclick = (e) => { const r = e.target.dataset?.r; if (r === '0') rest(0); else if (r) restEnd += r * 1000; };
 
 // ---------- Shared actions ----------
@@ -137,6 +138,7 @@ store.onChange((k, remote) => { if (k === 'all') return switched(); if (k === 'l
 sync.onChange(() => { if ((route() === 'you' && !typing()) || (route() === 'body' && !profile())) render(); });
 addEventListener('hashchange', () => { document.body.classList.remove('peek'); render(); });
 
+startSound();
 (async () => {
   try { render(); } catch (e) { console.error(e); } startSync().catch((e) => console.warn('sync', e));
   try {

@@ -72,3 +72,9 @@ test('timed sets are told apart from counted ones', () => {
   for (const t of ['3 x 6-12', '3 x 20 taps', '3 x as many as you can', '3 x 8 each side']) assert.equal(timed(t), null, t); assert.equal(goal('3 x 6-12'), '6-12');
 });
 test('every exercise in a plan has muscles to highlight', () => { for (const [g, m] of Object.entries(MUSCLES)) for (const e of [...m.body, ...m.db, ...m.gym]) { const w = worked(e.move, g); assert.equal(w.main, g); for (const a of w.also) assert.ok(MUSCLES[a], a); } });
+import { canMix } from '../src/ui/sound.js';
+test('the app only makes sound where it can mix with other apps', () => {
+  const ios = { userAgent: 'iPhone', audioSession: { type: 'auto' } }; assert.equal(canMix(ios), true); assert.equal(ios.audioSession.type, 'ambient');
+  assert.equal(canMix({ userAgent: 'iPhone', audioSession: Object.freeze({ type: 'auto' }) }), false); assert.equal(canMix({ userAgent: 'iPhone' }), false); assert.equal(canMix({ userAgent: 'Android' }), false);
+  assert.equal(canMix({ userAgent: 'Macintosh', maxTouchPoints: 5 }), false); assert.equal(canMix({ userAgent: 'Macintosh', maxTouchPoints: 0 }), true);
+});
