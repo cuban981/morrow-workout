@@ -73,7 +73,7 @@ $('.controls').onclick = (e) => {
 };
 function hold(on) {
   if (!fig || fig.holding === on) return; fig.holding = on; fig.morphTo = on ? 1 : 0; document.body.classList.toggle('holding', on);
-  $('.badge').textContent = on ? `Estimate, week ${bodies(app.model).pr.weeks}` : ''; $('#hold b').textContent = on ? 'Let go to come back' : 'Press and hold'; if (on) navigator.vibrate?.(12);
+  $('.badge').textContent = on ? `Estimate, week ${bodies(app.model).pr.weeks}` : ''; holdText(on); if (on) navigator.vibrate?.(12);
 }
 function gestures(cv) {
   let p = null, t;
@@ -104,12 +104,13 @@ document.addEventListener('click', async (e) => {
 });
 function afterSetup(reveal) { ui.equip = plan()?.equip || ui.equip; if (reveal) { location.hash = 'body'; scrollTo(0, 0); fig?.face(0); toast('That\u2019s you. Press and hold the figure to look ahead.'); } }
 
+function holdText(on) { const w = bodies(app.model).pr.weeks; $('#hold b').textContent = on ? `Your ${w}-week estimate` : 'Press and hold'; $('#hold span').textContent = on ? 'let go to return to today' : `to see your ${w}-week estimate`; }
 let bodyKey;
 function refreshBody() {
   if (!fig) return; const b = bodies(app.model), look = store.get('look');
   if (bodyKey !== b) { bodyKey = b; fig.setBodies(b.now, b.later, b.p.sex, b.defNow, b.defLater); }
-  fig.setLook({ skin: look.skin || '#c08a64', hair: look.hair || '#17120f', hairStyle: look.hairStyle || (look.hairOn === false ? 'none' : 'short'), beard: look.beard || 'none' });
-  $('#hold span').textContent = `to see your ${b.pr.weeks}-week estimate`;
+  fig.setLook({ skin: look.skin || '#c08a64', hair: look.hair || '#17120f', hairStyle: look.hairStyle || (look.hairOn === false ? 'none' : 'short'), beard: look.beard || 'none', fuzz: look.fuzz || (b.p.sex === 'male' ? 'light' : 'none') });
+  holdText();
 }
 let queued; const typing = () => /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName) && main.contains(document.activeElement);
 store.onChange((k, remote) => { if (k === 'local') return; clearTimeout(queued); queued = setTimeout(() => { refreshBody(); if (remote && typing()) return; if (route() === 'workout' && remote) return; render(); }, 0); });

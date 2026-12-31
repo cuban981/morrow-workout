@@ -35,4 +35,4 @@ export function lineChart(host, points, fmt, label) {
   svg.addEventListener('pointermove', show); svg.addEventListener('pointerdown', show); svg.addEventListener('pointerleave', () => { cross.setAttribute('visibility', 'hidden'); out.textContent = ''; });
 }
 
-export const HAIRSTYLES = [['none', 'Shaved'], ['buzz', 'Buzz'], ['short', 'Short'], ['curly', 'Curly'], ['afro', 'Afro']], BEARDS = [['none', 'None'], ['stubble', 'Stubble'], ['full', 'Full']];
+export const HAIRSTYLES = [['none', 'Shaved'], ['buzz', 'Buzz'], ['short', 'Short'], ['curly', 'Curly'], ['afro', 'Afro']], FUZZ = [['none', 'None'], ['light', 'Light'], ['full', 'More']], BEARDS = [['none', 'None'], ['stubble', 'Stubble'], ['full', 'Full']];

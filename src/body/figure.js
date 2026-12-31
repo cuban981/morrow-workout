@@ -14,8 +14,8 @@ const loadImg = (url) => new Promise((ok, no) => { const i = new Image(); i.onlo
 const NOISE = `float h3(vec3 p){ p=fract(p*.3183099+.1); p*=17.; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
   float vn(vec3 x){ vec3 i=floor(x), f=fract(x); f=f*f*(3.-2.*f); return mix(mix(mix(h3(i),h3(i+vec3(1,0,0)),f.x),mix(h3(i+vec3(0,1,0)),h3(i+vec3(1,1,0)),f.x),f.y),mix(mix(h3(i+vec3(0,0,1)),h3(i+vec3(1,0,1)),f.x),mix(h3(i+vec3(0,1,1)),h3(i+vec3(1,1,1)),f.x),f.y),f.z); }`;
 // Lengths are in figure units, where the whole body is 17 tall.
-export const HAIR = { none: { len: 0, shade: 0 }, buzz: { len: 0.05, shade: 0.9, freq: 14, curl: 0 }, short: { len: 0.2, shade: 1, freq: 8, curl: 0.25 }, curly: { len: 0.52, shade: 1, freq: 7.5, curl: 1 }, afro: { len: 0.95, shade: 1, freq: 8, curl: 1 } };
-export const BEARD = { none: { len: 0, shade: 0 }, stubble: { len: 0.02, shade: 0.45, freq: 14, curl: 0 }, full: { len: 0.19, shade: 1, freq: 11, curl: 0.8 } };
+export const HAIR = { none: { len: 0, shade: 0 }, buzz: { len: 0.05, shade: 0.9, freq: 14, curl: 0 }, short: { len: 0.2, shade: 1, freq: 8, curl: 0.25 }, curly: { len: 0.5, shade: 1, freq: 11, curl: 1 }, afro: { len: 0.95, shade: 1, freq: 11, curl: 1 } };
+export const BEARD = { none: { len: 0, shade: 0 }, stubble: { len: 0.02, shade: 0.45, freq: 14, curl: 0 }, full: { len: 0.19, shade: 1, freq: 14, curl: 0.8 } };
 
 export class Figure {
   constructor(canvas, model) {
@@ -29,14 +29,14 @@ export class Figure {
     r.setPixelRatio(Math.min(devicePixelRatio, 2));
     r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = .98;
     r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap;
-    const [relief, fibre, layers, hair, groupImg] = await Promise.all([loadTex(base + 'relief.jpg?3'), loadTex(base + 'fibre.jpg?3'), loadTex(base + 'layers.png?3'), loadTex(base + 'hair.png?3'), loadImg(base + 'groups.png?3')]);
+    const [flesh, mnorm, snorm, skinTex, layers, hair, groupImg] = await Promise.all([loadTex(base + 'flesh.jpg?4', true), loadTex(base + 'mnorm.jpg?4'), loadTex(base + 'snorm.jpg?4'), loadTex(base + 'skin.jpg?4'), loadTex(base + 'layers.png?4'), loadTex(base + 'hair.png?4'), loadImg(base + 'groups.png?4')]);
     this.scene = new THREE.Scene(); this.camera = new THREE.PerspectiveCamera(24, 1, 1, 200);
     this.turn = new THREE.Group(); this.scene.add(this.turn);
     // Studio light: a soft room for reflections, one large key light with real shadows, a cool fill and two rim lights.
     const room = new THREE.PMREMGenerator(r), env = new RoomEnvironment(); this.scene.environment = room.fromScene(env, 0.04).texture; this.scene.environmentIntensity = 0.34; env.dispose(); room.dispose();
     this.scene.add(new THREE.HemisphereLight(0xe6ecff, 0x3a2a22, 0.5));
     const light = (c, i, p) => { const l = new THREE.DirectionalLight(c, i); l.position.set(...p); this.scene.add(l); return l; };
-    const key = light(0xfff0e0, 2.7, [7, 19, 15]); light(0xbccfff, 0.75, [-12, 7, 9]); light(0xffffff, 1.9, [-8, 13, -13]); light(0xffd2b0, 1.5, [11, 7, -11]);
+    const key = light(0xfff0e0, 2.7, [7, 19, 15]); light(0xbccfff, 0.75, [-12, 7, 9]); light(0xffffff, 1.25, [-8, 13, -13]); light(0xffd2b0, 1.0, [11, 7, -11]);
     key.target.position.set(0, 8, 0); this.scene.add(key.target); key.castShadow = true; key.shadow.mapSize.set(1536, 1536); key.shadow.radius = 5; key.shadow.bias = -0.0012; key.shadow.normalBias = 0.09;
     Object.assign(key.shadow.camera, { left: -11, right: 11, top: 12, bottom: -11, near: 2, far: 48 });
 
@@ -50,7 +50,7 @@ export class Figure {
     Object.assign(this.selTex, { magFilter: THREE.LinearFilter, minFilter: THREE.LinearFilter }); this.selTex.needsUpdate = true;
 
     this.u = {
-      tRelief: { value: relief }, tFibre: { value: fibre }, tLayers: { value: layers }, tHair: { value: hair }, uBeard: { value: 0 }, uBelt: { value: new THREE.Vector3() }, uUnder: { value: new THREE.Vector3() }, uIris: { value: new THREE.Color('#3b2212') }, tSel: { value: this.selTex }, uMode: { value: 0 }, uSel: { value: 0 }, uDef: { value: new THREE.Vector2(.4, .7) }, uMorph: { value: 0 },
+      tFlesh: { value: flesh }, tMN: { value: mnorm }, tSN: { value: snorm }, tSkin: { value: skinTex }, uFuzz: { value: 0 }, uWash: { value: 1 }, tLayers: { value: layers }, tHair: { value: hair }, uBeard: { value: 0 }, uBelt: { value: new THREE.Vector3() }, uUnder: { value: new THREE.Vector3() }, uIris: { value: new THREE.Color('#3b2212') }, tSel: { value: this.selTex }, uMode: { value: 0 }, uSel: { value: 0 }, uDef: { value: new THREE.Vector2(.4, .7) }, uMorph: { value: 0 },
       uSkin: { value: new THREE.Color('#b98563') }, uHair: { value: new THREE.Color('#2a1d16') }, uHairOn: { value: 1 }, uTop: { value: 0 }, uCloth: { value: new THREE.Color('#23272b') }, uBand: { value: new THREE.Color('#d9ddd8') }, uTime: { value: 0 },
     };
     this.#mesh(); this.#props(); this.setLook({ hairStyle: 'short' }); this.resize();
@@ -62,6 +62,13 @@ export class Figure {
   }
 
   #cover(x, y, f) { let n = 0; for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1]]) if (f(this.ids[(this.idSize - 1 - (y * 2 + b)) * this.idSize + x * 2 + a])) n++; return Math.min(255, n * 64); }
+
+  // Widens the border of the selected muscle, so its outline is an even line.
+  #soften(r) {
+    const n = 1024, D = this.selData, A = new Float32Array(n * n), W = 2 * r + 1;
+    for (let y = 0; y < n; y++) { let s = 0; for (let x = -r; x < n; x++) { if (x + r < n) s += D[(y * n + x + r) * 2]; if (x - r - 1 >= 0) s -= D[(y * n + x - r - 1) * 2]; if (x >= 0) A[y * n + x] = s / W; } }
+    for (let x = 0; x < n; x++) { let s = 0; for (let y = -r; y < n; y++) { if (y + r < n) s += A[(y + r) * n + x]; if (y - r - 1 >= 0) s -= A[(y - r - 1) * n + x]; if (y >= 0) D[(y * n + x) * 2] = s / W; } }
+  }
 
   #mesh() {
     const { meta, a } = this.model, geo = this.geo = new THREE.BufferGeometry(), nr = meta.nr;
@@ -84,49 +91,54 @@ export class Figure {
     mat.onBeforeCompile = (s) => {
       Object.assign(s.uniforms, this.u);
       s.vertexShader = 'varying vec2 vU; varying vec3 vP; varying vec3 vEye; varying vec2 vS; attribute vec2 aS; attribute vec3 aEye;\n' + s.vertexShader.replace('#include <uv_vertex>', 'vU = uv; vP = position; vEye = aEye; vS = aS;');
-      s.fragmentShader = `varying vec2 vU; varying vec3 vP; varying vec3 vEye; varying vec2 vS; uniform sampler2D tRelief,tFibre,tLayers,tSel,tHair; uniform float uMode,uSel,uMorph,uHairOn,uBeard,uTop,uTime; uniform vec2 uDef; uniform vec3 uBelt,uUnder,uSkin,uHair,uCloth,uBand,uIris;
+      s.fragmentShader = `varying vec2 vU; varying vec3 vP; varying vec3 vEye; varying vec2 vS; uniform sampler2D tFlesh,tMN,tSN,tSkin,tLayers,tSel,tHair; uniform float uMode,uSel,uMorph,uFuzz,uWash,uHairOn,uBeard,uTop,uTime; uniform vec2 uDef; uniform vec3 uBelt,uUnder,uSkin,uHair,uCloth,uBand,uIris;
         float gCloth, gM, gDef, gEye, gLip, gWet;
         ${NOISE}
-        float relief(vec2 uv, vec3 p){ vec3 r=texture2D(tRelief,uv).rgb; float f=texture2D(tFibre,uv).r;
-          float skin=(r.g-1.)*mix(.0,1.5,gDef)+(r.r-.6)*.22*smoothstep(.45,.9,gDef); float mus=(r.r-.6)*1.75+(f-.5)*.55;
-          return mix(skin,mus,uMode*gM)*(1.-gCloth*.85); }
-        vec3 bump(vec3 p, vec3 n, float s, float fd){ vec2 dx=dFdx(vU), dy=dFdy(vU); float h=relief(vU,vP); vec2 dh=vec2(relief(vU+dx,vP)-h, relief(vU+dy,vP)-h)*s;
-          float fine=(1.-gCloth)*(1.-uMode*gM)*(1.-gEye); float q=vn(vP*26.)*.6+vn(vP*61.)*.4; dh+=vec2(dFdx(q),dFdy(q))*.0045*fine; if(gCloth>.5){ float w=sin(vP.y*95.)*.5; dh+=vec2(dFdx(w),dFdy(w))*.0022; }
-          vec3 sx=dFdx(p), sy=dFdy(p); vec3 r1=cross(sy,n), r2=cross(n,sx); float det=dot(sx,r1)*fd; vec3 g=sign(det)*(dh.x*r1+dh.y*r2); return normalize(abs(det)*n-g); }
+        float gSee;
+        // Slopes are stored in the surface's own frame, so they stay steady at grazing angles and never sparkle.
+        vec3 detail(vec3 p, vec3 n, vec2 slope){ vec3 px=dFdx(p), py=dFdy(p); vec2 ux=dFdx(vU), uy=dFdy(vU); float det=ux.x*uy.y-uy.x*ux.y; vec3 T=(px*uy.y-py*ux.y)*(det<0.?-1.:1.); T-=n*dot(n,T); float l=length(T); if(l<1e-9) return n; T/=l; vec3 B=cross(n,T); return normalize(n+T*slope.x+B*slope.y); }
+        vec3 grain(vec3 p, vec3 n, float h){ vec3 sx=dFdx(p), sy=dFdy(p); vec3 r1=cross(sy,n), r2=cross(n,sx); float det=dot(sx,r1); vec3 g=sign(det)*(dFdx(h)*r1+dFdy(h)*r2); return normalize(max(abs(det),1e-9)*n-clamp(g,-abs(det)*.5,abs(det)*.5)); }
       ` + s.fragmentShader
         .replace('#include <lights_physical_pars_fragment>', THREE.ShaderChunk.lights_physical_pars_fragment.replace('vec3 irradiance = dotNL * directLight.color;', `
           // light bleeds a little past the shadow line on skin, red the furthest
           float rawNL = dot( geometryNormal, directLight.direction ); vec3 wrap = vec3(.20,.10,.07) * gWet;
           vec3 irradiance = mix( vec3(dotNL), saturate( (rawNL + wrap) / ((1.+wrap)*(1.+wrap)) ), step(.001,gWet) ) * directLight.color;`))
         .replace('#include <map_fragment>', `
-          vec4 L=texture2D(tLayers,vU); vec4 S=texture2D(tSel,vU); vec3 R3=texture2D(tRelief,vU).rgb, F3=texture2D(tFibre,vU).rgb, H=texture2D(tHair,vU).rgb; float R=R3.r, Fb=F3.r;
-          gEye=step(.2,dot(vEye,vEye)); gDef=mix(uDef.x,uDef.y,uMorph); gM=smoothstep(.25,.75,S.g)*(1.-gEye);
+          vec4 L=texture2D(tLayers,vU); vec4 S=texture2D(tSel,vU); vec3 A3=texture2D(tSkin,vU).rgb, H=texture2D(tHair,vU).rgb; vec4 M3=texture2D(tMN,vU), K3=texture2D(tSN,vU);
+          gEye=step(.2,dot(vEye,vEye)); gDef=mix(uDef.x,uDef.y,uMorph); gM=1.-gEye;
+          // muscle shows through where the fat is thin, and more as the body gets leaner
+          gSee=clamp(mix(.62,.05,K3.b)+gDef*mix(.55,1.05,K3.b),.05,1.);
           float by=vS.x-(uBelt.x+uBelt.y*vS.y), uy=vS.x-(uUnder.x+uUnder.y*vS.y), e1=fwidth(vS.x)*.8+.004; float lower=smoothstep(.42,.58,L.r)*(1.-smoothstep(-e1,e1,by)), topC=smoothstep(.42,.58,L.g)*uTop*smoothstep(-e1,e1,uy); gCloth=max(lower,topC)*(1.-gEye);
-          float band=max(lower*smoothstep(-.27-e1,-.27+e1,by),topC*(1.-smoothstep(.22-e1,.22+e1,uy)))*gCloth; float ao=mix(R3.b,1.,gEye*.55); gLip=smoothstep(.15,.7,F3.g)*(1.-gCloth)*(1.-gEye);
-          float n1=vn(vP*1.7), n2=vn(vP*6.5), n3=vn(vP*21.);
-          vec3 skin=uSkin*(1.+(n1-.5)*.13+(n2-.5)*.10+(n3-.5)*.07);
-          float lum=dot(uSkin,vec3(.3,.6,.1)); vec3 flush=vec3(1.10,.88,.84); skin*=mix(vec3(1.),flush,clamp(F3.b*1.1+(n2-.5)*.25,0.,1.)*.5);
-          skin=mix(skin,skin*vec3(.70,.44,.40)+vec3(.035,.004,.004),gLip*.8);
-          skin*=mix(vec3(1.),vec3(.84,.72,.68),(1.-R3.g)*gDef*.8);
-          skin*=mix(vec3(.50,.36,.31),vec3(1.),smoothstep(0.,.95,ao));
+          float band=max(lower*smoothstep(-.27-e1,-.27+e1,by),topC*(1.-smoothstep(.22-e1,.22+e1,uy)))*gCloth; float ao=mix(L.b,1.,gEye*.55);
+          float deep=smoothstep(.5,.95,A3.g), warm=min(A3.g*2.,1.)*(1.-deep); gLip=deep*(1.-gCloth)*(1.-gEye);
+          float n2=vn(vP*6.5), n3=vn(vP*24.), n4=vn(vP*70.);
+          float tone=(A3.r-.5)*1.9+(n3-.5)*.07+(n4-.5)*.09; vec3 skin=uSkin*exp2(tone*1.15); skin=mix(skin,skin*vec3(.93,1.,1.07),clamp(-tone*1.2,0.,.6)); // darker spots are also a little cooler
+          skin*=mix(vec3(1.),vec3(1.12,.87,.83),warm*(.55+.4*n2)); skin=mix(skin,skin*vec3(.66,.42,.39)+vec3(.03,.004,.004),gLip*.82);
+          skin*=mix(vec3(1.),mix(vec3(.72,.56,.50),vec3(1.05,1.03,1.02),smoothstep(.45,.95,M3.b)),gSee*.42);   // blood and shade gather in the grooves
+          skin*=mix(vec3(.46,.31,.26),vec3(1.),smoothstep(0.,.95,ao));
+          skin=mix(skin,uHair*.55+skin*.12,A3.b*uFuzz);
           float strand=smoothstep(.25,.75,vn(vec3(vP.x*38.,vP.y*70.,vP.z*20.)));
           float brow=smoothstep(.12,.75,H.r)*(.55+.45*strand); float scalp=smoothstep(.1,.8,H.b)*uHairOn; float bd=smoothstep(.1,.9,H.g);
-          skin=mix(skin,uHair*.8,(brow*.8)*(1.-gEye)); skin=mix(skin,uHair*.7,scalp*(.8+.2*strand)*(1.-gEye)); skin=mix(skin,mix(skin,uHair,.75),bd*min(1.,uBeard*1.6)*(.72+.28*strand)*(1.-gEye));
-          float tend=smoothstep(.80,.97,Fb)*.5; vec3 red=mix(vec3(.035,.001,.002),vec3(.235,.010,.008),smoothstep(.2,.95,R))*mix(.55,1.45,Fb); red=mix(red,vec3(.62,.30,.23),tend*.45); red*=mix(.35,1.,smoothstep(0.,.8,ao))*(1.+(n2-.5)*.35);
-          vec3 bare=vec3(.105,.095,.088)*mix(.45,1.,ao)*(.9+.2*n2); vec3 col=mix(skin,mix(bare,red,gM),uMode);
+          skin=mix(skin,uHair*.8,(brow*.8)*(1.-gEye)); skin=mix(skin,uHair*.55,scalp*(.86+.14*strand)*(1.-gEye)); skin=mix(skin,mix(skin,uHair*.7,mix(.72,.96,uBeard)),bd*min(1.,uBeard*1.6)*(.78+.22*strand)*(1.-gEye));
+          vec3 red=texture2D(tFlesh,vU).rgb; red=red*(red*.95+.10)*vec3(1.,.92,.82); red*=mix(.30,1.12,smoothstep(.25,.85,M3.b))*mix(.4,1.,smoothstep(0.,.8,ao))*(.9+.2*n2);
+          vec3 col=mix(skin,red,uMode);
           vec3 cloth=mix(uCloth,uBand,band)*mix(.35,1.,ao)*(.95+.1*n3); col=mix(col,cloth,gCloth);
           if(gEye>.5){ vec3 e=normalize(vEye); float a=acos(clamp(e.z,-1.,1.)); float an=atan(e.y,e.x); vec3 white=vec3(.66,.60,.56)*(1.-.35*smoothstep(.5,1.1,a)); float ir=1.-smoothstep(.46,.50,a);
             vec3 iris=uIris*(.6+1.3*vn(vec3(cos(an)*9.,sin(an)*9.,a*5.)))*(1.-.6*smoothstep(.36,.49,a)); col=mix(white,iris,ir); col=mix(col,vec3(.006),1.-smoothstep(.17,.20,a)); col*=mix(.35,1.,smoothstep(.0,.42,.34-e.y+.35)); }
-          float sel=smoothstep(.3,.8,S.r)*uSel*(1.-gEye); vec3 hot=mix(vec3(.50,.022,.012),vec3(.93,.10,.05),smoothstep(.2,.95,mix(R3.g,R,uMode)))*mix(1.,mix(.7,1.2,Fb),.35+.65*uMode);
-          col=mix(col,hot,sel*(gCloth>.5?.55:.84)); gWet=(1.-gCloth)*(1.-gEye)*(1.-uMode*gM*.6); diffuseColor.rgb=col;`)
-        .replace('#include <normal_fragment_maps>', 'normal = bump(-vViewPosition, normal, .075, faceDirection);')
-        .replace('#include <roughnessmap_fragment>', 'float oil=vn(vP*9.); float roughnessFactor = mix(mix(mix(.68,.56,oil),.42,gLip), .30+.14*(1.-Fb), uMode*gM); roughnessFactor=mix(roughnessFactor,.95,max(gCloth,scalp)); roughnessFactor=mix(roughnessFactor,.06,gEye);')
-        .replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse*=ao; reflectedLight.indirectSpecular*=ao*ao; reflectedLight.directSpecular*=mix(.4,1.,ao);')
-        .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += vec3(.16,.008,.003)*sel*(.75+.25*sin(uTime*2.6));');
+          // selected muscle: a glowing edge and a light wash, so the body stays visible underneath
+          float sw=S.r, edge=smoothstep(.12,.42,sw)*(1.-smoothstep(.58,.92,sw)), sel=smoothstep(.35,.65,sw)*(1.-gEye), wash=mix(.24*uWash,.58,uMode); edge*=1.-gEye;
+          vec3 hot=mix(col*vec3(2.1,.62,.42)+vec3(.10,.008,.004),vec3(.85,.075,.035)*(.45+.75*smoothstep(.3,.9,M3.b)),uMode); col=mix(col,hot,sel*uSel*wash*(gCloth>.5?.6:1.)); vec3 glow=(vec3(1.1,.13,.045)*edge*(.75+.25*sin(uTime*2.6))+vec3(.06,.004,.001)*sel*max(uWash,uMode))*uSel;
+          gWet=(1.-gCloth)*(1.-gEye)*(1.-uMode*.6); diffuseColor.rgb=col;`)
+        .replace('#include <normal_fragment_maps>', `
+          { vec2 ms=(texture2D(tMN,vU).rg-.5)*2.6, ss=(texture2D(tSN,vU).rg-.5)*1.5*gSee*1.3; vec2 sl=mix(ss,ms*1.15,uMode)*(1.-gCloth*.8)*(1.-gEye); vec3 q=-vViewPosition;
+            normal=detail(q,normal,sl); float nf=1.-smoothstep(.004,.02,fwidth(vP.y)); float po=vn(vP*34.)*.5+vn(vP*85.)*.5; float w=gCloth>.5?sin(vP.y*95.)*.0011:po*.0062*(1.-uMode)*(1.-gEye)*(.35+.65*nf); normal=grain(q,normal,w); vec3 vd=normalize(vViewPosition); float nv=dot(normal,vd); if(nv<.12) normal=normalize(normal+vd*(.12-nv)); }`)
+        .replace('#include <roughnessmap_fragment>', 'float oil=vn(vP*7.)*.6+vn(vP*31.)*.4; float roughnessFactor = mix(mix(mix(.72,.50,oil),.40,gLip), mix(.44,.30,oil), uMode); roughnessFactor=mix(roughnessFactor,.95,max(gCloth,max(scalp,bd*uBeard)*(1.-uMode))); roughnessFactor=mix(roughnessFactor,.06,gEye);')
+        .replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse*=ao; reflectedLight.indirectSpecular*=ao*ao; reflectedLight.directSpecular*=mix(.3,1.,ao);')
+        .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += glow;');
     };
     const mesh = this.mesh = new THREE.SkinnedMesh(geo, mat); mesh.frustumCulled = false; mesh.add(this.bones[0]); mesh.castShadow = mesh.receiveShadow = true;
     this.rig = new THREE.Group(); this.rig.add(mesh); this.turn.add(this.rig);
-    this.scalp = this.#shells('scalp', 26); this.beard = this.#shells('beard', 16);
+    this.scalp = this.#shells('scalp', 30); this.beard = this.#shells('beard', 16);
     // soft contact shadow
     const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'), gr = g.createRadialGradient(64, 64, 4, 64, 64, 62); gr.addColorStop(0, 'rgba(0,0,0,.6)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
     this.shadow = new THREE.Mesh(new THREE.PlaneGeometry(9, 7), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false })); this.shadow.rotation.x = -Math.PI / 2; this.turn.add(this.shadow);
@@ -142,7 +154,7 @@ export class Figure {
     for (const k of ['position', 'normal']) { g.setAttribute(k, new THREE.BufferAttribute(new Float32Array(n * layers * 3), 3)); g.morphAttributes[k] = [new THREE.BufferAttribute(new Float32Array(n * layers * 3), 3)]; }
     g.morphTargetsRelative = true; g.setAttribute('aL', new THREE.BufferAttribute(layer, 1)); g.setIndex(new THREE.BufferAttribute(idx, 1)); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 40);
     const u = { uLen: { value: 0.2 }, uFreq: { value: 9 }, uCurl: { value: 1 }, tHair: this.u.tHair, uHair: this.u.uHair, uCenter: { value: new THREE.Vector3() } }, scalp = name === 'scalp';
-    const mat = new THREE.MeshStandardMaterial({ roughness: 0.82, metalness: 0, side: THREE.DoubleSide, envMapIntensity: 0.3 });
+    const mat = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, side: THREE.DoubleSide, envMapIntensity: 0.12 });
     mat.onBeforeCompile = (s) => {
       Object.assign(s.uniforms, u);
       s.vertexShader = 'attribute float aL; varying float vL; varying vec2 vU; varying vec3 vP; uniform float uLen; uniform vec3 uCenter; uniform sampler2D tHair;\n' + s.vertexShader.replace('#include <uv_vertex>', `vU = uv; vL = aL; float grow = smoothstep(0., .85, texture2D(tHair, uv).${scalp ? 'b' : 'g'});`)
@@ -150,11 +162,11 @@ export class Figure {
           vec3 dirN = normalize(mix(normal, normalize(position - uCenter), ${scalp ? '.6' : '.1'})${scalp ? '' : ' + vec3(0.,-.55,.12)'}); vec3 off = dirN * aL * uLen * mix(.22, 1., grow); vP = position + off; transformed += off;`);
       s.fragmentShader = `varying float vL; varying vec2 vU; varying vec3 vP; uniform sampler2D tHair; uniform vec3 uHair; uniform float uFreq,uCurl;
         ${NOISE}
-        float cutAt; float dens(vec3 p){ vec3 w=vec3(vn(p*uFreq*.5+3.1),vn(p*uFreq*.5+9.7),vn(p*uFreq*.5+17.3))-.5; vec3 q=p*uFreq+w*2.6*uCurl; float a=vn(q), b=vn(q*2.1+5.); float ridge=1.-abs(2.*a-1.); return mix(vn(vec3(p.x*uFreq*4.,p.y*uFreq*1.3,p.z*uFreq*4.)), ridge*.72+b*.28, uCurl); }
+        float cutAt; float dens(vec3 p){ vec3 w=vec3(vn(p*uFreq*.5+3.1),vn(p*uFreq*.5+9.7),vn(p*uFreq*.5+17.3))-.5; vec3 q=p*uFreq+w*2.6*uCurl; float a=vn(q), b=vn(q*2.3+5.); float r1=1.-abs(2.*a-1.), r2=1.-abs(2.*b-1.); return mix(vn(vec3(p.x*uFreq*4.,p.y*uFreq*1.3,p.z*uFreq*4.)), r1*.5+r2*.5, uCurl); }
         ` + s.fragmentShader
         .replace('#include <map_fragment>', `float m=texture2D(tHair,vU).${scalp ? 'b' : 'g'}; float d=dens(vP); if(m<.10+.22*vn(vP*30.)||d<mix(.10,${scalp ? '.80' : '.74'},pow(vL,1.3))) discard;
-          diffuseColor.rgb=uHair*mix(.18,${scalp ? '1.0' : '1.3'},vL*vL*.75+.25*vL)*mix(.65,1.3,d);`)
-        .replace('#include <normal_fragment_maps>', 'vec3 nq=vec3(vn(vP*uFreq*1.6),vn(vP*uFreq*1.6+31.),vn(vP*uFreq*1.6+67.))-.5; normal=normalize(normal*sign(dot(normal,normalize(vViewPosition)))+nq*1.1);');
+          diffuseColor.rgb=uHair*mix(.10,1.15,vL*vL*.8+.2*vL)*mix(.45,1.5,d);`)
+        .replace('#include <normal_fragment_maps>', 'vec3 nq=vec3(vn(vP*uFreq*1.6),vn(vP*uFreq*1.6+31.),vn(vP*uFreq*1.6+67.))-.5; normal=normalize(normal*sign(dot(normal,normalize(vViewPosition)))+nq*.75);');
     };
     mat.customProgramCacheKey = () => name;
     const mesh = new THREE.SkinnedMesh(g, mat); mesh.frustumCulled = false; mesh.castShadow = false; mesh.receiveShadow = true; mesh.userData = { ids, layers, u }; this.rig.add(mesh); return mesh;
@@ -182,7 +194,7 @@ export class Figure {
   setBodies(now, later, sex, defNow, defLater) {
     const { meta, a } = this.model, geo = this.geo, nr = meta.nr, [lo, hi] = this.model.extent(now), k = 17 / (hi - lo);
     const [lo2, hi2] = this.model.extent(later), k2 = 17 / (hi2 - lo2);
-    const nA = this.#normals(now), nB = this.#normals(later), pos = geo.attributes.position.array, nor = geo.attributes.normal.array, mp = geo.morphAttributes.position[0].array, mn = geo.morphAttributes.normal[0].array;
+    now = this.#sculpt(now, sex, defNow); later = this.#sculpt(later, sex, defLater); const nA = this.#normals(now), nB = this.#normals(later), pos = geo.attributes.position.array, nor = geo.attributes.normal.array, mp = geo.morphAttributes.position[0].array, mn = geo.morphAttributes.normal[0].array;
     for (let i = 0; i < nr; i++) for (let c = 0; c < 3; c++) {
       const g = a.geo[i] * 3 + c, o = i * 3 + c, off = c === 1;
       pos[o] = (now[g] - (off ? lo : 0)) * k; mp[o] = (later[g] - (off ? lo2 : 0)) * k2 - pos[o]; nor[o] = nA[g]; mn[o] = nB[g] - nA[g];
@@ -208,6 +220,12 @@ export class Figure {
     geo.attributes.aS.needsUpdate = true;
     const line = (P, u) => { let sy = 0, sz = 0, yz = 0, zz = 0; for (const [y, z] of P) { sy += y / P.length; sz += z / P.length; } for (const [y, z] of P) { yz += (y - sy) * (z - sz); zz += (z - sz) ** 2; } const b = yz / zz; u.set(sy - b * sz, b, 0); };
     line(Q[0], this.u.uBelt.value); line(Q[1], this.u.uUnder.value);
+  }
+
+  // Raises each muscle a little above its neighbours, more on a leaner body, so the outline shows them too.
+  #sculpt(P, sex, def) {
+    const N = this.#normals(P), R = this.model.a.relief, Q = P.slice(), k = (0.1 / 127) * (sex === 'female' ? 0.45 : 0.8) * (0.35 + 0.65 * def);
+    for (let i = 0; i < this.model.meta.nv; i++) for (let c = 0; c < 3; c++) Q[i * 3 + c] += N[i * 3 + c] * R[i] * k; return Q;
   }
 
   #normals(P) {
@@ -290,16 +308,17 @@ export class Figure {
 
   play(key) { this.move = key && POSES[key] ? { key, mv: POSES[key], t: 0 } : null; if (this.move) { this.lastMove = this.move; this.targetYaw = this.yaw - (((this.yaw % 6.2832) + 9.4248) % 6.2832 - 3.1416) - .95; } }
   select(id) {
-    this.selected = id;
+    this.selected = id; this.washT = 0;
     for (let y = 0; y < 1024; y++) for (let x = 0; x < 1024; x++) this.selData[(y * 1024 + x) * 2] = id ? this.#cover(x, y, (v) => v === id) : 0;
+    if (id) this.#soften(3);
     this.selTex.needsUpdate = true; this.u.uSel.value = id ? 1 : 0;
   }
   face(yaw) { const cur = this.yaw; let d = (yaw - cur) % (2 * Math.PI); if (d > Math.PI) d -= 2 * Math.PI; if (d < -Math.PI) d += 2 * Math.PI; this.targetYaw = cur + d; this.auto = false; }
   setMode(m) { this.modeTo = m === 'muscle' ? 1 : 0; }
-  setLook({ skin, hair, hairStyle, beard }) {
+  setLook({ skin, hair, hairStyle, beard, fuzz }) {
     if (skin) this.u.uSkin.value.set(skin); if (hair) this.u.uHair.value.set(hair);
     const H = HAIR[hairStyle] || HAIR.short, B = BEARD[beard] || BEARD.none, set = (m, o) => { m.visible = o.len > 0.03; Object.assign(m.userData.u.uLen, { value: o.len }); m.userData.u.uFreq.value = o.freq || 9; m.userData.u.uCurl.value = o.curl ?? 1; };
-    set(this.scalp, H); set(this.beard, B); this.u.uHairOn.value = H.shade; this.u.uBeard.value = B.shade;
+    set(this.scalp, H); set(this.beard, B); this.u.uHairOn.value = H.shade; this.u.uBeard.value = B.shade; this.u.uFuzz.value = { none: 0, light: 0.42, full: 0.85 }[fuzz] ?? 0;
   }
 
   resize() { const p = this.canvas.parentElement, w = p.clientWidth, h = p.clientHeight; if (!w || !h) return; this.renderer.setSize(w, h, false); this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); }
@@ -310,8 +329,9 @@ export class Figure {
     else if (this.auto && !this.move && !this.holding && !this.reduced) this.yaw += dt * .32;
     this.turn.rotation.y = this.yaw; this.turn.updateMatrixWorld();
     this.morph += (this.morphTo - this.morph) * (1 - Math.exp(-dt * 7)); if (Math.abs(this.morphTo - this.morph) < .002) this.morph = this.morphTo;
-    this.mesh.morphTargetInfluences[0] = this.morph; this.u.uMorph.value = this.morph; this.u.uSel.value = this.selected ? 1 - this.morph * .9 : 0;
+    this.mesh.morphTargetInfluences[0] = this.morph; this.u.uMorph.value = this.morph; this.u.uSel.value = this.selected ? 1 - this.morph : 0;
     this.u.uMode.value += ((this.modeTo || 0) - this.u.uMode.value) * Math.min(1, dt * 8); this.u.uTime.value += dt;
+    this.washT = (this.washT || 0) + dt; this.u.uWash.value = 0.12 + 0.88 * Math.min(1, Math.max(0, 3.2 - this.washT)); // the tint settles into an outline, so the skin shows
     this.moveBlend += ((this.move ? 1 : 0) - this.moveBlend) * Math.min(1, dt * 6); if (this.moveBlend < .004 && !this.move) { this.moveBlend = 0; this.lastMove = null; }
     const m = this.move || this.lastMove;
     if (m) { if (this.move && !this.reduced) m.t += dt * 1000 / m.mv.beat; const s = this.reduced ? 1 : 1 - Math.abs((m.t % 2) - 1); this.pose(ease(s), m.mv, Math.min(1, this.moveBlend * 1.02)); }

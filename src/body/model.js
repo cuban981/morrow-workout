@@ -1,7 +1,7 @@
 // Parametric body: turns measurements into a mesh. Pure maths, no rendering, runs in Node for tests.
 export const MEASURES = ['neck', 'chest', 'waist', 'hips', 'arm', 'thigh', 'calf'];
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-const TYPES = { uint8: Uint8Array, uint16: Uint16Array, int16: Int16Array, float32: Float32Array };
+const TYPES = { int8: Int8Array, uint8: Uint8Array, uint16: Uint16Array, int16: Int16Array, float32: Float32Array };
 
 export class BodyModel {
   constructor(meta, buffer) {
@@ -193,6 +193,6 @@ export function hull(p) {
 }
 
 export async function loadModel(base) {
-  const [meta, bin] = await Promise.all([fetch(base + 'body.json?3').then((r) => r.json()), fetch(base + 'body.bin?3').then((r) => r.arrayBuffer())]);
+  const [meta, bin] = await Promise.all([fetch(base + 'body.json?4').then((r) => r.json()), fetch(base + 'body.bin?4').then((r) => r.arrayBuffer())]);
   return new BodyModel(meta, bin);
 }

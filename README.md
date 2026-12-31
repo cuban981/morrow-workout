@@ -28,5 +28,9 @@ Synced: profile and measurements, plan, look, workout logs, weigh-ins, meals. No
 Never commit photos or exported backups to this repository.
 
 ## Credits
-Body mesh and shape targets: [MakeHuman](https://github.com/makehumancommunity/makehuman) assets, CC0 1.0. `tools/build_body.py` turns them into `public/assets`. Libraries: three.js (MIT), MediaPipe Tasks Vision and pose model (Apache 2.0), Firebase (Apache 2.0), Figtree (OFL).
+Body mesh and shape targets: [MakeHuman](https://github.com/makehumancommunity/makehuman) assets, CC0 1.0. `tools/build_body.py` turns them into `public/assets`.
+
+Muscle shapes, colours and borders: [Écorché](https://github.com/Charleeh/ecorche), CC BY-SA 4.0. Based on BodyParts3D, © The Database Center for Life Science, CC BY 4.0, and Z-Anatomy by Gauthier Kervyn, CC BY-SA 4.0. Changes: the muscles were warped onto the figure and baked into textures. The baked files `flesh.jpg`, `mnorm.jpg`, `snorm.jpg`, `groups.png` and the `relief` array in `body.bin` are shared under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Set `ECORCHE` to the path of `ecorche.glb` to rebuild them.
+
+ Libraries: three.js (MIT), MediaPipe Tasks Vision and pose model (Apache 2.0), Firebase (Apache 2.0), Figtree (OFL).
 Average lean-mass gain in the projection follows [Benito et al. 2020](https://pmc.ncbi.nlm.nih.gov/articles/PMC7068252/). Resting energy uses Mifflin-St Jeor, and body fat uses the US Navy tape method.
