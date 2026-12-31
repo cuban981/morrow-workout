@@ -116,3 +116,9 @@ test('every exercise in every plan gets advice after one workout', () => {
     const x = { ...i, target: `${i.sets} x ${i.reps}` }, a = advise(x, i.sets, [log(3, x, [[lb, r], [lb, r]])], { now: NOW }); assert.ok(a.title && a.why && a.sets.length === i.sets, i.name); assert.doesNotMatch(a.title + a.why + a.last, /NaN|Infinity|undefined|null/, i.name); for (const q of a.sets) assert.ok(q.kg == null || q.kg >= 0);
   }
 });
+import { canMix } from '../src/ui/sound.js';
+test('the app only makes sound where it can mix with other apps', () => {
+  const ios = { userAgent: 'iPhone', audioSession: { type: 'auto' } }; assert.equal(canMix(ios), true); assert.equal(ios.audioSession.type, 'ambient');
+  assert.equal(canMix({ userAgent: 'iPhone', audioSession: Object.freeze({ type: 'auto' }) }), false); assert.equal(canMix({ userAgent: 'iPhone' }), false); assert.equal(canMix({ userAgent: 'Android' }), false);
+  assert.equal(canMix({ userAgent: 'Macintosh', maxTouchPoints: 5 }), false); assert.equal(canMix({ userAgent: 'Macintosh', maxTouchPoints: 0 }), true);
+});
