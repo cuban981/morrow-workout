@@ -50,11 +50,51 @@ export async function analyse(base, canvas) {
   const eng = await loadVision(base), { width: W, height: H } = canvas, px = canvas.getContext('2d', { willReadFrequently: true });
   const r = await eng.detect(px.getImageData(0, 0, W, H));
   if (!r) return { error: 'No person found. Use a plain background and good light.' };
-  const d = px.getImageData(0, 0, W, H).data, tone = skinTone(d, W, H, r.lm, r.w, r.h), lab = (R, G, B) => { const t = R + G + B + 1; return [R / t, G / t, Math.log(t)]; };
-  // Is the spot at p bare skin? Compares its colour with the chest, allowing for shadow.
-  const want = tone && lab(...tone.raw), bare = (p) => { if (!want) return true; const q = patch(d, W, H, (p.x / r.w) * W, (p.y / r.h) * H); if (!q) return true; const c = lab(...q); return Math.hypot(c[0] - want[0], c[1] - want[1]) < 0.06 && Math.abs(c[2] - want[2]) < 0.75; };
-  const dark = want && ((p) => { const q = patch(d, W, H, (p.x / r.w) * W, (p.y / r.h) * H, 3); return q ? Math.log(q[0] + q[1] + q[2] + 1) - want[2] : 0; });
-  return { ...r, tone: tone?.hex, bare, ...headHair(r, dark) };
+  return { ...r, ...look(px.getImageData(0, 0, W, H).data, W, H, r) };
+}
+
+const shade = ([R, G, B]) => { const t = R + G + B + 1; return [R / t, G / t, Math.log(t)]; };
+// Reads colours: what is bare skin, what is hair, and a first guess at how the person looks.
+export function look(d, W, H, r) {
+  const L = r.lm, kx = W / r.w, ky = H / r.h, at = (p, n) => patch(d, W, H, p.x * kx, p.y * ky, n), eye = { x: (L[2].x + L[5].x) / 2, y: (L[2].y + L[5].y) / 2 };
+  const size = ((L[27].y + L[28].y) / 2 - eye.y) / 0.89, face = faceTone(at, L, eye, size), torso = skinTone(d, W, H, L, r.w, r.h);
+  const like = (c, want) => {
+    const q = shade(c), dl = q[2] - want[2]; if (Math.hypot(q[0] - want[0], q[1] - want[1]) < 0.06 && Math.abs(dl) < 0.85) return true;
+    const b = (v) => 1 - v[0] - v[1]; return dl > -1.3 && dl < 0.6 && q[0] / b(q) > (want[0] / b(want)) * 0.9 && q[0] / q[1] > (want[0] / want[1]) * 0.9 && q[0] / q[1] < 2.3; // skin in shade looks warmer, cloth rarely does
+  };
+  // Is the stomach bare? If not, the outline is clothing and not the body.
+  const sh = { x: (L[11].x + L[12].x) / 2, y: (L[11].y + L[12].y) / 2 }, hp = { x: (L[23].x + L[24].x) / 2, y: (L[23].y + L[24].y) / 2 }, wide = Math.abs(L[11].x - L[12].x), ref = face || (torso && torso.raw[0] > torso.raw[2] * 1.2 ? torso : null);
+  const belly = [0.5, 0.6, 0.7].flatMap((f) => [-0.2, 0, 0.2].map((s) => at({ x: sh.x + (hp.x - sh.x) * f + s * wide, y: sh.y + (hp.y - sh.y) * f }, 4))).filter(Boolean);
+  const dressed = !ref || belly.filter((c) => like(c, shade(ref.raw))).length < belly.length * 0.4, tone = dressed || !torso ? face : torso;
+  // Is the spot at p bare skin? Compares its colour with the person's own skin, allowing for shadow.
+  const want = tone && shade(tone.raw), bare = (p) => { if (!want) return !dressed; const q = at(p); return !q || like(q, want); };
+  const dark = want && ((p) => { const q = at(p); return q ? shade(q)[2] - want[2] : 0; }), hair = want && findHair(d, W, H, r, eye, size, want);
+  return { tone: tone?.hex, bare, dressed, ...headHair(r, dark), ...(hair || {}) };
+}
+function faceTone(at, L, eye, size) {
+  const to = (a, b, f, dy) => ({ x: L[a].x + (L[b].x - L[a].x) * f, y: L[a].y + (L[b].y - L[a].y) * f + dy * size }), out = [{ x: eye.x, y: eye.y - 0.03 * size }, { x: L[0].x, y: (L[0].y + eye.y) / 2 }];
+  for (const e of [7, 8]) for (const f of [0.35, 0.5, 0.65]) out.push(to(0, e, f, 0.004), to(0, e, f, 0.014));
+  const px = out.map((p) => at(p, 2)).filter((c) => c && c[0] > c[2] * 1.12 && c[0] >= c[1]); return px.length < 4 ? null : toTone(px, 0.4, true);
+}
+// Hair: grows out from the top and back of the head over everything of the same colour. Long hair hides the back, so the scan has to know where it is.
+function findHair(d, W, H, r, eye, size, want) {
+  const L = r.lm, kx = W / r.w, ky = H / r.h, ear = { x: (L[7].x + L[8].x) / 2, y: (L[7].y + L[8].y) / 2 }, back = Math.abs(ear.x - L[0].x) > 0.02 * size ? Math.sign(ear.x - L[0].x) : 0, seeds = [], cols = [];
+  const on = (x, y) => x >= 0 && y >= 0 && x < r.w && y < r.h && r.mask[y * r.w + x] > 0.5;
+  for (const a of back ? [0, 0.02, 0.04, 0.06] : [-0.045, -0.03, 0, 0.03, 0.045]) for (const b of [-0.07, -0.055, -0.04]) { const p = { x: Math.round(ear.x + a * (back || 1) * size), y: Math.round(eye.y + b * size) }; if (!on(p.x, p.y)) continue; const c = patch(d, W, H, p.x * kx, p.y * ky, 2), q = c && shade(c); if (q && (q[2] < want[2] - 0.45 || Math.hypot(q[0] - want[0], q[1] - want[1]) > 0.07)) { seeds.push(p); cols.push(c); } }
+  if (cols.length < 3) return null;
+  const col = md(cols), c0 = shade(col), step = 2, w = Math.ceil(r.w / step), h = Math.ceil(r.h / step), hair = new Uint8Array(w * h), todo = [];
+  const is = (x, y) => { const o = (Math.round(y * step * ky) * W + Math.round(x * step * kx)) * 4, q = shade([d[o], d[o + 1], d[o + 2]]); return on(x * step, y * step) && q[2] < c0[2] + 0.9 && (q[2] < want[2] - 0.45 || c0[2] > want[2] - 0.45) && (q[2] < 4.6 || Math.hypot(q[0] - c0[0], q[1] - c0[1]) < 0.07); };
+  const visit = (x, y) => { if (x < 0 || y < 0 || x >= w || y >= h || hair[y * w + x] || !is(x, y)) return; hair[y * w + x] = 1; todo.push(x, y); };
+  for (const p of seeds) visit(Math.round(p.x / step), Math.round(p.y / step));
+  while (todo.length) { const y = todo.pop(), x = todo.pop(); for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) visit(x + i, y + j); }
+  const isHair = (p) => { const x = Math.round(p.x / step), y = Math.round(p.y / step); let n = 0; for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) n += hair[(y + j) * w + x + i] || 0; return n > 4; };
+  const sh = (L[11].y + L[12].y) / 2, hip = (L[23].y + L[24].y) / 2, mx = (L[11].x + L[12].x) / 2, hx = (L[23].x + L[24].x) / 2, run = (y) => { let n = 0; const Y = Math.round(y / step); for (let x = 0; x < w; x++) n += hair[Y * w + x] || 0; return n * step; };
+  // a dark top can look like more hair; then the middle of the chest is "hair" too
+  if ([0.35, 0.5, 0.65].filter((f) => isHair({ x: mx + (hx - mx) * f, y: sh + (hip - sh) * f })).length > 1) return null;
+  let len = 0; for (let y = sh; y < hip; y += size * 0.01) if (run(y) > size * 0.02) len = (y - sh) / (hip - sh);
+  const jaw = ear.y + 0.035 * size; let out = 0; for (const s of [-1, 1]) { let x = ear.x; while (on(Math.round(x), Math.round(jaw))) x += s; out += Math.abs(x - ear.x); }
+  const long = len > 0.1, full = long && out > (back ? 0.2 : 0.175) * size, lum = (col[0] + col[1] + col[2]) / 3;
+  return { isHair, hairColor: '#' + col.map((v) => Math.round(v * (lum < 45 ? 0.6 : 0.85)).toString(16).padStart(2, '0')).join(''), ...(long ? { hairStyle: full ? 'waves' : 'long', hairLength: len } : {}) };
 }
 // A first guess at hair and beard, from how dark the jaw is and how far the hair stands above the eyes. The person can change it.
 function headHair(v, dark) {
@@ -76,6 +116,9 @@ function skinTone(d, W, H, lm, w, h) {
   for (const f of [0.12, 0.2, 0.3, 0.42, 0.55, 0.68]) for (const s of [-0.28, -0.14, 0, 0.14, 0.28]) out.push({ x: sh.x + (hp.x - sh.x) * f + s * W2, y: sh.y + (hp.y - sh.y) * f });
   for (const [a, b] of [[11, 13], [12, 14]]) for (const f of [0.3, 0.6]) out.push(at(a, b, f));
   const px = out.map((p) => patch(d, W, H, (p.x / w) * W, (p.y / h) * H, 4)).filter((c) => c && c[0] > c[2] * 1.08 && c[0] >= c[1]); if (px.length < 6) return null;
-  px.sort((a, b) => a[0] + a[1] + a[2] - b[0] - b[1] - b[2]); const raw = md(px), l = px[Math.floor(px.length * 0.8)], g = (l[0] + l[1] + l[2]) / 3, lit = l.map((v) => Math.round(v + (g - v) * 0.12)); // indoor light is warm, so take a little of the orange out
+  return toTone(px, 0.8);
+}
+function toTone(px, bright, face) {
+  px.sort((a, b) => a[0] + a[1] + a[2] - b[0] - b[1] - b[2]); const raw = md(px), l = px[Math.floor(px.length * bright)], g = (l[0] + l[1] + l[2]) / 3, lit = l.map((v) => Math.round(face ? v * 0.92 : v + (g - v) * 0.12)); // indoor light is warm, so take a little of the orange out
   return { raw, hex: '#' + lit.map((v) => v.toString(16).padStart(2, '0')).join('') };
 }

@@ -2,7 +2,7 @@
 // Built once per body, kept outside the body's surface, and moved by the head, neck and chest bones.
 import * as THREE from 'three';
 
-const STEPS = 22, COUNT = 4200, WIDE = 0.062;
+const STEPS = 32, COUNT = 3800, WIDE = 0.062;
 const smooth = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 const random = (seed) => () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 
@@ -33,9 +33,9 @@ export class LongHair {
 
   // surface: resting body in figure units. N: its normals.
   build(kind, { now: P, later, J }, N) {
-    this.kind = kind; const { a, meta, boneIndex } = this.model, tied = kind === 'tied', rnd = random(7), g = this.mesh.geometry, head = J.head;
+    this.kind = kind; const { a, meta, boneIndex } = this.model, tied = kind === 'tied', waves = kind === 'waves', rnd = random(7), g = this.mesh.geometry, head = J.head;
     // look-up of nearby body points, for keeping hair outside the body
-    const S = 0.3, cells = new Map(), key = (x, y, z) => ((x + 64) << 16) | ((y + 8) << 8) | (z + 64), q = (v) => Math.floor(v / S), low = J.uarmL.y - 3.5;
+    const S = 0.3, cells = new Map(), key = (x, y, z) => ((x + 64) << 16) | ((y + 8) << 8) | (z + 64), q = (v) => Math.floor(v / S), low = J.uarmL.y - (waves ? 5 : 3.5);
     for (let i = 0; i < meta.nv; i++) if (P[i * 3 + 1] > low && this.model.armWeight[i] < 0.9) { const k = key(q(P[i * 3]), q(P[i * 3 + 1]), q(P[i * 3 + 2])); const c = cells.get(k); if (c) c.push(i); else cells.set(k, [i]); }
     const near = (p) => { let best = -1, d = 9e9; const [x, y, z] = p.map(q); for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) for (let k = -1; k < 2; k++) for (const v of cells.get(key(x + i, y + j, z + k)) || []) { const e = (P[v * 3] - p[0]) ** 2 + (P[v * 3 + 1] - p[1]) ** 2 + (P[v * 3 + 2] - p[2]) ** 2; if (e < d) { d = e; best = v; } } return best; };
     const out = (p, gap) => { const v = near(p); if (v < 0) return null; const n = [N[v * 3], N[v * 3 + 1], N[v * 3 + 2]], d = (p[0] - P[v * 3]) * n[0] + (p[1] - P[v * 3 + 1]) * n[1] + (p[2] - P[v * 3 + 2]) * n[2]; if (d < gap) for (let c = 0; c < 3; c++) p[c] += n[c] * (gap - d); return n; };
@@ -43,13 +43,13 @@ export class LongHair {
     const src = a.scalp, G = a.geo, area = []; let sum = 0; const mid = [0, 0, 0], lo = [9e9, 9e9, 9e9], hi = [-9e9, -9e9, -9e9], move = [0, 0, 0];
     for (let t = 0; t < src.length; t += 3) { const [A, B, C] = [G[src[t]] * 3, G[src[t + 1]] * 3, G[src[t + 2]] * 3], u = [0, 1, 2].map((c) => P[B + c] - P[A + c]), w = [0, 1, 2].map((c) => P[C + c] - P[A + c]); sum += Math.hypot(u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]); area.push(sum); for (let c = 0; c < 3; c++) { lo[c] = Math.min(lo[c], P[A + c]); hi[c] = Math.max(hi[c], P[A + c]); move[c] += ((later[A + c] - P[A + c]) * 3) / src.length; } }
     for (let c = 0; c < 3; c++) mid[c] = (lo[c] + hi[c]) / 2; this.shift.value.set(...move);
-    const top = hi[1], back = lo[2], tie = [0, mid[1] + (top - mid[1]) * 0.12, back - 0.2], end = J.uarmL.y - (tied ? 0.2 : 0.75), ear = mid[2] - 0.1;
+    const top = hi[1], back = lo[2], tie = [0, mid[1] + (top - mid[1]) * 0.12, back - 0.2], end = J.uarmL.y - (tied ? 0.2 : waves ? 3.1 : 0.75), ear = mid[2] - 0.1;
     const pos = g.attributes.position.array, nor = g.attributes.normal.array, H = g.attributes.aH.array, si = g.attributes.skinIndex.array, sw = g.attributes.skinWeight.array, bones = [boneIndex.head, boneIndex.neck, boneIndex.chest];
     for (let s = 0; s < COUNT; s++) {
       const r = rnd() * sum; let i = 0, j = area.length - 1; while (i < j) { const m = (i + j) >> 1; if (area[m] < r) i = m + 1; else j = m; }
       let u = rnd(), v = rnd(); if (u + v > 1) { u = 1 - u; v = 1 - v; } const id = [0, 1, 2].map((k) => G[src[i * 3 + k]] * 3), p = [0, 1, 2].map((c) => P[id[0] + c] * (1 - u - v) + P[id[1] + c] * u + P[id[2] + c] * v);
-      const deep = rnd(), tone = rnd(), side = Math.abs(p[0]) < 0.06 ? (rnd() < 0.5 ? -1 : 1) : Math.sign(p[0]), pts = [], ns = [], body = tied ? 0.05 + 0.08 * deep : 0.06 + 0.17 * deep, ang = rnd() * 6.283, rad = Math.sqrt(rnd());
-      const stop = end + (tone - 0.5) * 0.7 + Math.abs(p[0]) * 0.1; let dir = null, len = tied ? 0 : Math.max(1.4, (p[1] - stop) * 1.12 + Math.max(0, p[2] - back) * 0.45), gone = false; const h = tied ? 0.16 : len / STEPS; let n = [0, 1, 0], t = 0;
+      const deep = rnd(), tone = rnd(), side = Math.abs(p[0]) < 0.06 ? (rnd() < 0.5 ? -1 : 1) : Math.sign(p[0]), pts = [], ns = [], body = tied ? 0.05 + 0.08 * deep : waves ? 0.16 + 0.55 * deep : 0.06 + 0.17 * deep, phase = Math.floor(tone * 40) * 2.4, ang = rnd() * 6.283, rad = Math.sqrt(rnd());
+      const stop = end + (tone - 0.5) * (waves ? 1.5 : 0.7) + Math.abs(p[0]) * 0.1; let dir = null, len = tied ? 0 : Math.max(1.4, (p[1] - stop) * 1.12 + Math.max(0, p[2] - back) * 0.45), gone = false; const h = tied ? 0.16 : len / STEPS; let n = [0, 1, 0], t = 0;
       if (tied) len = Math.hypot(p[0] - tie[0], p[1] - tie[1], p[2] - tie[2]);
       for (let k = 0; k <= STEPS; k++) {
         if (tied) {
@@ -69,10 +69,13 @@ export class LongHair {
           const l = Math.hypot(...want); dir = dir ? dir.map((c, m) => c * 0.5 + (want[m] / l) * 0.5) : want.map((c) => c / l); const e = Math.hypot(...dir);
           if (!gone) for (let c = 0; c < 3; c++) p[c] += (dir[c] / e) * h;
           const wave = smooth(mid[1], end, p[1]); p[0] += Math.sin(p[1] * 2.1 + tone * 1.4 + side) * 0.018 * wave;
+          if (waves) { const curl = smooth(0.1, 0.45, k / STEPS) * 0.15; p[0] += Math.sin(p[1] * 6.5 + phase) * curl; p[2] += Math.cos(p[1] * 6.5 + phase) * curl * 0.8; }
         }
-        const lift = p[1] < head.y ? 0.1 + 0.3 * deep : body, hit = out(p, lift * smooth(0, 0.3, k / STEPS + 0.02)); if (hit) n = n.map((c, m) => c * 0.6 + hit[m] * 0.4);
+        const lift = p[1] < head.y ? (waves ? 0.12 + 0.5 * deep : 0.1 + 0.3 * deep) : body, hit = out(p, lift * smooth(0, 0.3, k / STEPS + 0.02)); if (hit) n = n.map((c, m) => c * 0.6 + hit[m] * 0.4);
         // below the jaw the hair hangs behind the shoulders, not in front of them
-        if (p[1] < head.y + 0.35) { const max = J.neck.z + 0.05 - 0.15 * deep; if (p[2] > max) p[2] += (max - p[2]) * 0.5; }
+        if (p[1] < head.y + 0.35) { const max = J.neck.z + (back - J.neck.z) * 0.7 - 0.15 * deep; if (p[2] > max) p[2] += (max - p[2]) * 0.4;
+          // and stays between them, so it never gathers on top of a shoulder
+          const room = J.uarmL.x * (waves ? 0.68 : 0.58) * (0.82 + 0.18 * tone), over = Math.abs(p[0]) - room; if (over > 0) p[0] -= Math.sign(p[0]) * over * 0.7 * smooth(head.y + 0.35, J.neck.y, p[1]); }
         pts.push([...p]); ns.push(n);
       }
       for (let k = 0; k <= STEPS; k++) {

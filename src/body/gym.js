@@ -35,8 +35,8 @@ export function garment(name, model, geo, u, NOISE) {
         ${bra ? 'float low=vS.x-(uUnder.x+uUnder.y*vS.y); hem=1.-smoothstep(.26-e,.26+e,low); seam=max(1.-smoothstep(0.,e+.012,abs(inside-.09)),1.-smoothstep(0.,e+.012,abs(low-.26)))*.8;' : ''}
         vec4 S=texture2D(tSel,vU); vec3 cloth=mix(uColor,${top ? 'uTrim' : 'uColor*1.5'},hem); cloth*=(.93+.12*vn(vR*30.))*(1.-.35*seam); if(!gl_FrontFacing) cloth*=.35;
         float on=smoothstep(.35,.65,S.r)*uSel, edge=smoothstep(.12,.42,S.r)*(1.-smoothstep(.58,.92,S.r))*uSel, also=smoothstep(.35,.65,S.g)*uSel*(1.-on);
-        cloth=mix(cloth,vec3(.92,.10,.045),on*.72); cloth=mix(cloth,vec3(.95,.46,.10),also*.42); diffuseColor.rgb=cloth;
-        vec3 glow=vec3(1.,.12,.04)*edge*(.6+.2*sin(uTime*2.6))+vec3(.10,.008,.003)*on;`)
+        cloth=mix(cloth,vec3(.92,.10,.045),on*${bra ? '0.' : '.72'}); cloth=mix(cloth,vec3(.95,.46,.10),also*${bra ? '0.' : '.42'}); diffuseColor.rgb=cloth;
+        vec3 glow=vec3(1.,.12,.04)*edge*${bra ? '0.' : '(.6+.2*sin(uTime*2.6))'}+vec3(.10,.008,.003)*on*${bra ? '0.' : '1.'};`)
       .replace('#include <normal_fragment_maps>', `{ vec3 q=vR; float fold=${bra ? 'sin(q.y*95.)*.0011;' : 'vn(vec3(q.x*1.5,q.y*.55,q.z*1.5)+3.)*.16+vn(vec3(q.x*3.1+q.y*.8,q.y*1.2,q.z*3.1))*.07+vn(q*42.)*.004;'} normal=bump(-vViewPosition,normal,fold*smoothstep(.0,.35,inside)); }`)
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += glow;');
   };

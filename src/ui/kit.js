@@ -36,4 +36,4 @@ export function lineChart(host, points, fmt, label) {
 }
 
 export const hairOf = (look, sex) => look.hairStyle || (look.hairOn === false ? 'none' : sex === 'female' ? 'long' : 'short');
-export const HAIRSTYLES = [['none', 'Shaved'], ['buzz', 'Buzz'], ['short', 'Short'], ['curly', 'Curly'], ['afro', 'Afro'], ['long', 'Long'], ['tied', 'Ponytail']], FUZZ = [['none', 'None'], ['light', 'Light'], ['full', 'More']], BEARDS = [['none', 'None'], ['stubble', 'Stubble'], ['full', 'Full']];
+export const HAIRSTYLES = [['none', 'Shaved'], ['buzz', 'Buzz'], ['short', 'Short'], ['curly', 'Curly'], ['afro', 'Afro'], ['long', 'Long'], ['waves', 'Long curly'], ['tied', 'Ponytail']], FUZZ = [['none', 'None'], ['light', 'Light'], ['full', 'More']], BEARDS = [['none', 'None'], ['stubble', 'Stubble'], ['full', 'Full']];

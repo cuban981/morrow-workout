@@ -46,7 +46,7 @@ function draw() {
     scan: () => `${head('Scan your body', 'Two photos in underwear or snug shorts. A mirror selfie is fine. They are read on this device, never uploaded, and forgotten when you close this.')}
       <div class="shots">${['front', 'side'].map((k) => { const s = shots[k]; return `<div class="shot ${s?.ok ? 'ok' : ''}">${s?.url ? `<img src="${s.url}" alt="Your ${k} photo">` : guide(k)}<strong>${k === 'front' ? 'Front' : 'Side'}</strong><span>${s?.busy ? '<span data-load>Reading your photo\u2026</span>' : s?.msg ? esc(s.msg) : k === 'front' ? 'Feet apart, arms a little out' : 'Turn fully side-on'}</span><label class="ghost btn" ${s?.busy ? 'hidden' : ''}>${s?.url ? 'Choose another' : 'Choose photo'}<input type="file" accept="image/*" data-shot="${k}" hidden></label></div>`; }).join('')}</div>
       ${navigator.mediaDevices?.getUserMedia && isSecureContext ? '<button type="button" class="ghost wide" data-cam>Take both with a timer</button>' : ''}
-      <ul class="tips"><li>Best result: phone propped at waist height, about 8 feet (2.5 m) away. In a mirror, hold the phone up by your face.</li><li>Keep your whole body in view, head to feet, in good light.</li><li>Loose shorts hide your hips and thighs, so go snug if you can.</li></ul>
+      <ul class="tips"><li>Best result: phone propped at waist height, about 8 feet (2.5 m) away. In a mirror, hold the phone up by your face.</li><li>Keep your whole body in view, head to feet, in good light.</li><li>Loose clothes hide your shape. In a loose top or trousers, the figure is mostly guessed from your height and weight.</li><li>Tie long hair up, so your back shows from the side.</li></ul>
       <p class="err" role="alert">${esc(draft.err || '')}</p>
       <footer><button type="button" class="ghost" data-go="measure">Use a tape measure</button><button class="primary" ${shots.front?.ok && shots.side?.ok ? '' : 'disabled'}>Build my figure</button></footer>`,
     measure: () => `${head(scanNote ? 'Check your measurements' : 'Your measurements', scanNote ? 'Photo measurements are estimates. Correct any you know from a tape.' : 'Fill in what you can. Waist, chest, hips and arm matter most.')}
@@ -116,7 +116,7 @@ function build() {
   const { p } = draft, r = measureScan(model, shots.front.view, shots.side.view, { sex: p.sex, height: p.height, weight: p.weight });
   p.m = Object.fromEntries(Object.entries(r.cm).map(([k, v]) => [k, Math.round(v * 10) / 10])); p.shape = r.shape; p.source = 'scan'; scanNote = r.warnings;
   const f = shots.front.view, s = shots.side.view, l = { ...look() }; if (f.tone && !l.skinPicked) l.skin = f.tone;
-  const seen = f.hairStyle || s.hairStyle; l.hairStyle ||= p.sex === 'female' && seen === 'short' ? 'long' : seen; l.beard ||= f.beard || s.beard ? 'full' : 'none'; store.set('look', l);
+  const long = [s, f].find((v) => v.hairLength > 0), seen = long?.hairStyle || f.hairStyle || s.hairStyle; if (long || !l.hairStyle) l.hairStyle = p.sex === 'female' && seen === 'short' ? 'long' : seen; if (f.hairColor && !l.hairPicked) l.hair = f.hairColor; l.beard ||= p.sex === 'male' && (f.beard || s.beard) ? 'full' : 'none'; store.set('look', l);
   step = 'measure'; draw();
 }
 

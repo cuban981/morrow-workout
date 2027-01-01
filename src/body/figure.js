@@ -16,7 +16,7 @@ const loadImg = (url) => new Promise((ok, no) => { const i = new Image(); i.onlo
 const NOISE = `float h3(vec3 p){ p=fract(p*.3183099+.1); p*=17.; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
   float vn(vec3 x){ vec3 i=floor(x), f=fract(x); f=f*f*(3.-2.*f); return mix(mix(mix(h3(i),h3(i+vec3(1,0,0)),f.x),mix(h3(i+vec3(0,1,0)),h3(i+vec3(1,1,0)),f.x),f.y),mix(mix(h3(i+vec3(0,0,1)),h3(i+vec3(1,0,1)),f.x),mix(h3(i+vec3(0,1,1)),h3(i+vec3(1,1,1)),f.x),f.y),f.z); }`;
 // Lengths are in figure units, where the whole body is 17 tall.
-export const HAIR = { none: { len: 0, shade: 0 }, buzz: { len: 0.05, shade: 0.9, freq: 14, curl: 0 }, short: { len: 0.2, shade: 1, freq: 8, curl: 0.25 }, curly: { len: 0.5, shade: 1, freq: 11, curl: 1 }, afro: { len: 0.95, shade: 1, freq: 11, curl: 1 }, long: { len: 0.1, shade: 1, freq: 9, curl: 0, strands: 'long' }, tied: { len: 0.07, shade: 1, freq: 9, curl: 0, strands: 'tied' } };
+export const HAIR = { none: { len: 0, shade: 0 }, buzz: { len: 0.05, shade: 0.9, freq: 14, curl: 0 }, short: { len: 0.2, shade: 1, freq: 8, curl: 0.25 }, curly: { len: 0.5, shade: 1, freq: 11, curl: 1 }, afro: { len: 0.95, shade: 1, freq: 11, curl: 1 }, long: { len: 0.1, shade: 1, freq: 9, curl: 0, strands: 'long' }, waves: { len: 0.3, shade: 1, freq: 11, curl: 1, strands: 'waves' }, tied: { len: 0.07, shade: 1, freq: 9, curl: 0, strands: 'tied' } };
 export const BEARD = { none: { len: 0, shade: 0 }, stubble: { len: 0.02, shade: 0.45, freq: 14, curl: 0 }, full: { len: 0.19, shade: 1, freq: 14, curl: 0.8 } };
 
 export class Figure {
@@ -39,7 +39,7 @@ export class Figure {
     this.scene.add(new THREE.HemisphereLight(0xe6ecff, 0x3a2a22, 0.5));
     const light = (c, i, p) => { const l = new THREE.DirectionalLight(c, i); l.position.set(...p); this.scene.add(l); return l; };
     const key = light(0xfff0e0, 2.7, [7, 19, 15]); light(0xbccfff, 0.75, [-12, 7, 9]); light(0xffffff, 1.25, [-8, 13, -13]); light(0xffd2b0, 1.0, [11, 7, -11]);
-    key.target.position.set(0, 8, 0); this.scene.add(key.target); key.castShadow = true; key.shadow.mapSize.set(1536, 1536); key.shadow.radius = 5; key.shadow.bias = -0.0012; key.shadow.normalBias = 0.09;
+    key.target.position.set(0, 8, 0); this.scene.add(key.target); key.castShadow = true; this.key = key; key.shadow.mapSize.set(1536, 1536); key.shadow.radius = 5; key.shadow.bias = -0.0012; key.shadow.normalBias = 0.09;
     Object.assign(key.shadow.camera, { left: -11, right: 11, top: 12, bottom: -11, near: 2, far: 48 });
 
     const c = document.createElement('canvas'); c.width = groupImg.width; c.height = groupImg.height;
@@ -108,7 +108,7 @@ export class Figure {
           vec3 irradiance = mix( vec3(dotNL), saturate( (rawNL + wrap) / ((1.+wrap)*(1.+wrap)) ), step(.001,gWet) ) * directLight.color;`))
         .replace('#include <map_fragment>', `
           // skin well under the clothes is left out, so it can't poke through them
-          float sock=uGym*step(0.,sockIn(vP)); if(uGym>.5&&(max(topIn(vP,vArm,vS),shortsIn(vP,vArm,vS))>.3||vP.y<uG1.z*.72)) discard; if(uBra>.5&&braIn(vP,vArm,vS)>.24) discard;
+          float sock=uGym*step(0.,sockIn(vP)); if(uGym>.5&&(max(topIn(vP,vArm,vS),shortsIn(vP,vArm,vS))>.3||vP.y<uG1.z*.72)) discard; if(uBra>.5&&braIn(vP,vArm,vS)>.45) discard;
           vec4 L=texture2D(tLayers,vU); vec4 S=texture2D(tSel,vU); vec3 A3=texture2D(tSkin,vU).rgb, H=texture2D(tHair,vU).rgb; vec4 M3=texture2D(tMN,vU), K3=texture2D(tSN,vU);
           gEye=step(.2,dot(vEye,vEye)); gDef=mix(uDef.x,uDef.y,uMorph); gM=1.-gEye;
           // muscle shows through where the fat is thin, and more as the body gets leaner
@@ -242,7 +242,8 @@ export class Figure {
     const E = geo.attributes.aEye.array, eye = [[], []]; for (let i = 0; i < nr; i++) if (a.uv[i * 2] < 400 && a.uv[i * 2 + 1] < 400) eye[pos[i * 3] > 0 ? 0 : 1].push(i);
     for (const L of eye) { const lo3 = [9e9, 9e9, 9e9], hi3 = [-9e9, -9e9, -9e9]; for (const i of L) for (let c = 0; c < 3; c++) { lo3[c] = Math.min(lo3[c], pos[i * 3 + c]); hi3[c] = Math.max(hi3[c], pos[i * 3 + c]); } const r = (hi3[1] - lo3[1]) / 2; for (const i of L) for (let c = 0; c < 3; c++) E[i * 3 + c] = (pos[i * 3 + c] - (lo3[c] + hi3[c]) / 2) / r; }
     geo.attributes.aEye.needsUpdate = true; this.#fillShells(this.scalp); this.#fillShells(this.beard);
-    this.u.uTop.value = sex === 'female' ? 1 : 0; this.u.uDef.value.set(defNow, defLater);
+    this.u.uTop.value = sex === 'female' ? 1 : 0; this.key.shadow.intensity = sex === 'female' ? 0.45 : 1; // softer, so the chest doesn't leave a dark band on the stomach
+    this.u.uDef.value.set(defNow, defLater);
     this.pose(0, POSES.stand);
     // waistband and top hem: straight lines on the standing body, wherever this body's waist is
     const st = geo.attributes.aS.array, v = new THREE.Vector3(), belt = new Set(meta.belt), under = new Set(meta.under), Q = [[], []]; this.rig.updateMatrixWorld(true); this.mesh.skeleton.update();

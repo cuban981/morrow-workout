@@ -2,6 +2,7 @@
 // view = { mask: Float32Array 0..1, w, h, lm: [{x,y,v}] in pixels, bare?: fn(x,y) -> is this skin }
 // The result is a list of widths and depths at many heights. model.fit() then finds the body that explains them,
 // so a mirror selfie, a raised phone arm, loose shorts, shoes or big hair do not spoil the figure.
+import { linsolve } from '../body/model.js';
 const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 const lerp = (a, b, t) => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -24,6 +25,24 @@ export function reach(v, p, dx, dy, max = 1e4) {
   let prev = sample(v, p.x, p.y); if (prev < 0.5) return 0;
   for (let t = 1; t < max; t++) { const c = sample(v, p.x + dx * t, p.y + dy * t); if (c < 0.5) return t - 1 + (prev - 0.5) / (prev - c); prev = c; }
   return max;
+}
+// Where the camera stood. A phone held at eye level a few steps away makes the chest look big and the legs small,
+// so the scale is worked out for every height from where the joints appear. JOINTS: eyes, shoulders, hips, knees, ankles as a share of height,
+// as the detector sees them on this app's own 3D bodies.
+const JOINTS = { front: [0.935, 0.797, 0.505, 0.262, 0.052], side: [0.945, 0.823, 0.509, 0.282, 0.045] };
+export function findCamera(v, kind, height) {
+  const L = v.lm, ys = [[2, 5], [11, 12], [23, 24], [25, 26], [27, 28]].map(([a, b]) => mid(L[a], L[b]).y), zs = JOINTS[kind].map((f) => f * height), cy = v.h / 2, size = ys[4] - ys[0], f0 = 0.6 * Math.hypot(v.w, v.h);
+  const see = ([h, d, t, k], z) => { const D = Math.exp(d), c = Math.cos(t), s = Math.sin(t), u = h - z; return cy + (f0 * Math.exp(k) * (u * c - D * s)) / (D * c + u * s); };
+  const mu = [125, Math.log((f0 * height * 0.88) / size), 0.08, 0], sd = [35, 0.35, 0.25, 0.3], tol = size * 0.016;
+  const err = (q) => [...zs.map((z, i) => (see(q, z) - ys[i]) / tol), ...mu.map((m, i) => (q[i] - m) / sd[i])], sum = (e) => e.reduce((s, x) => s + x * x, 0);
+  let q = [...mu], e = err(q), damp = 0.01;
+  for (let it = 0; it < 40; it++) {
+    const J = q.map((_, i) => { const p = [...q], s = sd[i] * 1e-3; p[i] += s; return err(p).map((x, j) => (x - e[j]) / s); });
+    const A = q.map((_, a) => q.map((_, b) => J[a].reduce((s, x, j) => s + x * J[b][j], 0) * (a === b ? 1 + damp : 1))), step = linsolve(A, q.map((_, a) => -J[a].reduce((s, x, j) => s + x * e[j], 0))), p = q.map((x, i) => x + step[i]), n = err(p);
+    if (sum(n) < sum(e)) { const done = sum(e) - sum(n) < 1e-5; q = p; e = n; damp *= 0.3; if (done) break; } else damp *= 8;
+  }
+  const [h, d, t, k] = q, D = Math.exp(d), c = Math.cos(t), s = Math.sin(t), f = f0 * Math.exp(k), up = (y) => { const r = (y - cy) / f; return (D * (r * c + s)) / (c - r * s); };
+  return { cm: (y) => (D * c + up(y) * s) / f, z: (y) => h - up(y), y: (z) => see(q, z), height: h, distance: D, tilt: t };
 }
 // Turns the picture so the body stands upright, for tilted phones and leaning mirrors.
 export function upright(v) {
@@ -52,57 +71,64 @@ export function yawOf(front, side) {
 }
 
 export function readOutline(front0, side0, height, bias = BIAS) {
-  const front = upright(front0), side = upright(side0), F = front.lm, S = side.lm, cf = height / tall(F), cs = height / tall(S), H = tall(F), warnings = [], outline = [];
+  const front = upright(front0), side = upright(side0), F = front.lm, S = side.lm, cf = findCamera(front, 'front', height), cs = findCamera(side, 'side', height), H = tall(F), warnings = [], outline = [];
   const yaw = yawOf(front, side), fix = (seg, f, k, v) => v / (bias[`${seg}${f}${k}`] || 1);
   const steady = (fn, y, step) => { const a = [-2, -1, 0, 1, 2].map((k) => fn(y + k * step)).filter((x) => x > 0); return a.length > 2 ? median(a) : 0; };
   // where each arm's centre line crosses a height
   const armAt = (L, k, y) => { for (const [a, b] of [[11 + k, 13 + k], [13 + k, 15 + k], [15 + k, 19 + k]]) { const p = L[a], q = L[b]; if ((p.y <= y && q.y >= y) || (q.y <= y && p.y >= y)) return p.x + ((q.x - p.x) * (y - p.y)) / (q.y - p.y || 1); } return null; };
   const r = H * 0.022; // a slim arm's half width
+  // the spot a share f of the way from one joint to the next, allowing for the camera's angle
+  const between = (cam, a, b, f) => { const za = cam.z(a.y), zb = cam.z(b.y), y = cam.y(za + (zb - za) * f); return lerp(a, b, (y - a.y) / (b.y - a.y || 1)); };
+  // does the outline end in hair here? Then it says nothing about the body.
+  const hairy = (v0, v, c, y, ends, size) => !!v0.isHair && ends.some((d, i) => d > 0 && v0.isHair(back(v, { x: c + (i ? 1 : -1) * (d - size * 0.008), y })));
   const shF = mid(F[11], F[12]), hpF = mid(F[23], F[24]), shS = mid(S[11], S[12]), hpS = mid(S[23], S[24]);
-  const covered = (seg, L, v) => { const a = seg === 'thigh' ? 23 : 25; return v.bare ? [0, 1].filter((k) => !v.bare(lerp(L[a + k], L[a + 2 + k], 0.5))).length > 0 : false; };
-  const shorts = covered('thigh', F, front0.bare && { bare: (p) => front0.bare(back(front, p)) }), over = shorts ? 0.12 : 0;
+  const covered = (seg, L, v) => { const a = seg === 'thigh' ? 23 : 25; return v.bare ? [0, 1].filter((k) => !v.bare(lerp(L[a + k], L[a + 2 + k], 0.5))).length > 0 : false; }, skin = front0.bare && { bare: (p) => front0.bare(back(front, p)) };
+  const shorts = skin ? covered('thigh', F, skin) : false, over = shorts ? 0.12 : 0, top = front0.dressed ? 0.12 : 0, topS = side0.dressed || top ? 0.08 : 0, legs = skin && front0.dressed && covered('shin', F, skin) ? 0.12 : 0;
   let armsClose = 0;
   for (const f of TORSO) {
-    const p = lerp(shF, hpF, f), hip = f > 0.86;
+    const p = between(cf, shF, hpF, f), hip = f > 0.86;
     const w = steady((y) => {
       const c = lerp(shF, hpF, (y - shF.y) / (hpF.y - shF.y)).x, sides = [-1, 1].map((s) => { const d = reach(front, { x: c, y }, s, 0), hit = [0, 1].map((k) => armAt(F, k, y)).some((ax) => ax != null && (ax - c) * s > 0 && d > (ax - c) * s - r * 0.4); return { d, hit }; });
+      if (hairy(front0, front, c, y, sides.map((q) => q.d), H)) return 0;
       const ok = sides.filter((q) => !q.hit); return ok.length === 2 ? sides[0].d + sides[1].d : ok.length ? 2 * ok[0].d : 0;
-    }, p.y, H * 0.004) * cf;
+    }, p.y, H * 0.004) * cf.cm(p.y);
     if (!w) armsClose++;
-    const q = lerp(shS, hpS, f); let arm = false;
+    const q = between(cs, shS, hpS, f); let arm = false;
     const d = steady((y) => {
       const c = lerp(shS, hpS, (y - shS.y) / (hpS.y - shS.y)).x, ds = [-1, 1].map((s) => reach(side, { x: c, y }, s, 0));
+      if (hairy(side0, side, c, y, ds, H)) return 0;
       for (const k of [0, 1]) { const ax = armAt(S, k, y); if (ax != null && (ax - c > ds[1] * 0.5 || c - ax > ds[0] * 0.5)) arm = true; }
       return ds[0] + ds[1];
-    }, q.y, tall(S) * 0.004) * cs;
-    outline.push({ seg: 'torso', f, w: fix('t', f, 'w', w) || 0, d: fix('t', f, 'd', d) || 0, over: hip ? over : 0, overD: arm ? 0.06 : hip ? over : 0, yaw });
+    }, q.y, tall(S) * 0.004) * cs.cm(q.y);
+    outline.push({ seg: 'torso', f, w: fix('t', f, 'w', w) || 0, d: fix('t', f, 'd', d) || 0, over: top || (hip ? over : 0), overD: arm ? 0.06 : topS || (hip ? over : 0), yaw });
   }
   if (armsClose > 3) warnings.push('Your arms hid part of your waist. Holding them a little away from your sides gives a better reading.');
   for (const seg of ['thigh', 'shin']) for (const f of LEG[seg]) {
     const a = seg === 'thigh' ? 23 : 25, ws = [0, 1].map((k) => {
-      const p = lerp(F[a + k], F[a + 2 + k], f), other = lerp(F[a + 1 - k], F[a + 3 - k], f), s = Math.sign(p.x - other.x) || 1, gap = Math.abs(p.x - other.x);
-      return steady((y) => { const out = reach(front, { x: p.x, y }, s, 0), inn = reach(front, { x: p.x, y }, -s, 0); return inn > gap * 0.5 ? (seg === 'thigh' && f < 0.5 ? 0 : 2 * out) : out + inn; }, p.y, H * 0.003) * cf;
+      const p = between(cf, F[a + k], F[a + 2 + k], f), other = lerp(F[a + 1 - k], F[a + 3 - k], f), s = Math.sign(p.x - other.x) || 1, gap = Math.abs(p.x - other.x);
+      return steady((y) => { const out = reach(front, { x: p.x, y }, s, 0), inn = reach(front, { x: p.x, y }, -s, 0); return inn > gap * 0.5 ? (seg === 'thigh' && f < 0.5 ? 0 : 2 * out) : out + inn; }, p.y, H * 0.003) * cf.cm(p.y);
     }).filter((x) => x > 0);
     const w = ws.length ? ws.reduce((x, y) => x + y) / ws.length : 0;
     // Side: only when the legs overlap or stand clear of each other, so one leg is measured and not two.
-    const ds = [0, 1].map((k) => { const p = lerp(S[a + k], S[a + 2 + k], f); return steady((y) => reach(side, { x: p.x, y }, 1, 0) + reach(side, { x: p.x, y }, -1, 0), p.y, H * 0.003) * cs; }).filter((x) => x > 0), d = ds.length ? Math.min(...ds) : 0;
-    const clothed = seg === 'thigh' && f < 0.85 ? over : 0;
+    const ds = [0, 1].map((k) => { const p = between(cs, S[a + k], S[a + 2 + k], f); return steady((y) => reach(side, { x: p.x, y }, 1, 0) + reach(side, { x: p.x, y }, -1, 0), p.y, H * 0.003) * cs.cm(p.y); }).filter((x) => x > 0), d = ds.length ? Math.min(...ds) : 0;
+    const clothed = legs || (seg === 'thigh' && f < 0.85 ? over : 0);
     outline.push({ seg, f, w: fix(seg[0] === 't' ? 'h' : 's', f, 'w', w) || 0, d: fix(seg[0] === 't' ? 'h' : 's', f, 'd', d) || 0, over: clothed, overD: Math.min(clothed || 1, 0.15), leg: 1 });
   }
-  if (shorts) warnings.push('Loose shorts hide your hips and thighs, so those two lean on your height and weight.');
+  if (top) warnings.push('Your clothes cover your shape, so this figure leans mostly on your height and weight. For your real shape, scan in underwear or snug clothes.');
+  else if (shorts) warnings.push('Loose shorts hide your hips and thighs, so those two lean on your height and weight.');
   // Arm: across the upper arm. A bent arm bulges, so a hanging one wins.
   const girths = {}, sigmas = {}, armW = [0, 1].map((k) => {
     const s = F[11 + k], e = F[13 + k], h = F[15 + k], l = dist(s, e), bend = ((s.x - e.x) * (h.x - e.x) + (s.y - e.y) * (h.y - e.y)) / (l * dist(h, e) || 1); if (l < H * 0.1) return null;
     const nx = -(e.y - s.y) / l, ny = (e.x - s.x) / l, at = [0.6, 0.66, 0.72, 0.78, 0.84].map((f) => { const p = lerp(s, e, f), a = reach(front, p, nx, ny, H * 0.12), b = reach(front, p, -nx, -ny, H * 0.12), m = Math.min(a, b); return a + b > 2.3 * m ? 2.05 * m : a + b; }).filter((x) => x > 0);
-    return at.length ? { w: at.sort((x, y) => x - y)[1] * cf, straight: bend < -0.5 } : null;
+    return at.length ? { w: at.sort((x, y) => x - y)[1] * cf.cm((s.y + e.y) / 2), straight: bend < -0.5 } : null;
   }).filter(Boolean), hang = armW.filter((a) => a.straight), use = hang.length ? hang : armW;
-  if (use.length) { girths.arm = Math.PI * (use.reduce((s, a) => s + a.w, 0) / use.length) / (bias.arm || 1); sigmas.arm = 0.07; }
+  if (use.length) { girths.arm = Math.PI * (use.reduce((s, a) => s + a.w, 0) / use.length) / (bias.arm || 1); sigmas.arm = skin && [0, 1].some((k) => !skin.bare(lerp(F[11 + k], F[13 + k], 0.6))) ? 0.3 : 0.07; }
   // Neck: the narrowest place under the jaw. A beard or raised shoulders only make it look wider, so it counts for little.
-  let nw = 1e9; const ear = mid(F[7], F[8]); for (let f = 0.42; f < 0.85; f += 0.03) { const p = lerp(ear, shF, f), w = (reach(front, p, 1, 0) + reach(front, p, -1, 0)) * cf; if (w > 4) nw = Math.min(nw, w); }
-  if (nw < 19) { girths.neck = Math.PI * nw * 1.03 / (bias.neck || 1); sigmas.neck = 0.09; }
-  girths.shoulders = (dist(F[11], F[12]) * cf) / (bias.shoulders || 1); sigmas.shoulders = 0.07;
+  let nw = 1e9; const ear = mid(F[7], F[8]); for (let f = 0.42; f < 0.85; f += 0.03) { const p = lerp(ear, shF, f), w = (reach(front, p, 1, 0) + reach(front, p, -1, 0)) * cf.cm(p.y); if (w > 4) nw = Math.min(nw, w); }
+  if (nw < 19 && !(front0.hairLength > 0)) { girths.neck = Math.PI * nw * 1.03 / (bias.neck || 1); sigmas.neck = 0.09; }
+  girths.shoulders = (dist(F[11], F[12]) * cf.cm(shF.y)) / (bias.shoulders || 1); sigmas.shoulders = 0.07;
   for (const k of Object.keys(girths)) if (!(girths[k] > 10 && girths[k] < 90)) delete girths[k];
-  return { outline: outline.filter((o) => o.w > 4 || o.d > 4), girths, sigmas, warnings, yaw, shorts };
+  return { outline: outline.filter((o) => o.w > 4 || o.d > 4), girths, sigmas, warnings, yaw, shorts, dressed: !!top, cams: [cf, cs] };
 }
 const back = (v, p) => { const { c, s, ox, oy } = v.rot, dx = p.x - ox, dy = p.y - oy; return { x: ox + dx * c + dy * s, y: oy - dx * s + dy * c }; };
 

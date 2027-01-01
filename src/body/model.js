@@ -149,7 +149,7 @@ export class BodyModel {
     const keys = Object.keys(girths).filter((k) => girths[k] > 0), n = mu.length;
     const see = (v) => { // residuals in units of their expected error, plus how to treat each
       const p = unpack(v), P = this.shape(p), [lo, hi] = this.extent(P), cm = height / (hi - lo), r = [];
-      r.push([(this.mass(P, height) / weight - 1) / 0.03, 0]);
+      r.push([(this.mass(P, height) / weight - 1) / 0.03, 0, 1]);
       for (const k of keys) r.push([Math.log(this.measureOne(P, k, sex, cm) / girths[k]) / (sigmas[k] || (k === 'shoulders' ? Math.max(sigma, 0.04) : sigma)), 0]);
       for (const o of outline) {
         const c = this.cut(P, this.levelY(P, o.seg, o.f), o.seg !== 'torso', o.yaw);
@@ -160,7 +160,8 @@ export class BodyModel {
     let v = [...mu], r0 = see(v);
     for (let it = 0; it < 9; it++) {
       const J = mu.map((_, i) => { const h = i < 2 ? 0.06 : 0.12, q = [...v]; q[i] += h; return see(q).map((x, j) => (x[0] - r0[j][0]) / h); });
-      const W = r0.map(([e, over], j) => (1 / (1 + (e / 2.2) ** 2)) * (over && e < 0 ? over : 1)); // clothes and arms only ever add width
+      const W = r0.map(([e, over, sure]) => (sure ? 1 : 1 / (1 + (e / 2.2) ** 2)) // the scales are trusted, single readings may be wrong
+        * (over && e < 0 ? over : 1)); // clothes and arms only ever add width
       const A = mu.map((_, a) => mu.map((_, b) => { let s = a === b ? 1 / sd[a] ** 2 : 0; for (let j = 0; j < W.length; j++) s += J[a][j] * J[b][j] * W[j]; return s; }));
       const g = mu.map((m, a) => { let s = (v[a] - m) / sd[a] ** 2; for (let j = 0; j < W.length; j++) s += J[a][j] * r0[j][0] * W[j]; return -s; });
       const d = linsolve(A, g), step = Math.min(1, 0.6 / Math.max(...d.map(Math.abs)));
@@ -172,7 +173,7 @@ export class BodyModel {
 }
 // How far each local control may roam from typical (one standard deviation).
 const SPREAD = { neck: 0.4, shoulders: 0.4, torsoW: 0.35, torsoD: 0.35, vshape: 0.3, waist: 0.45, belly: 0.25, hipW: 0.35, hipD: 0.35, butt: 0.35, bust: 0.35, pecs: 0.3, thigh: 0.4, thighFat: 0.35, calf: 0.4, calfFat: 0.4, arm: 0.45, armFat: 0.4, forearm: 0.4 };
-function linsolve(A, b) {
+export function linsolve(A, b) {
   const n = b.length, M = A.map((r, i) => [...r, b[i]]);
   for (let i = 0; i < n; i++) { let p = i; for (let k = i + 1; k < n; k++) if (Math.abs(M[k][i]) > Math.abs(M[p][i])) p = k; [M[i], M[p]] = [M[p], M[i]]; for (let k = i + 1; k < n; k++) { const f = M[k][i] / M[i][i]; for (let j = i; j <= n; j++) M[k][j] -= f * M[i][j]; } }
   const x = Array(n).fill(0); for (let i = n - 1; i >= 0; i--) { let s = M[i][n]; for (let j = i + 1; j < n; j++) s -= M[i][j] * x[j]; x[i] = s / M[i][i]; } return x;

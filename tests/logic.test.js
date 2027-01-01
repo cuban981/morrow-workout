@@ -7,6 +7,8 @@ import { MUSCLES, EQUIPMENT } from '../src/data/exercises.js';
 import { buildPlan, weeklySets } from '../src/logic/plan.js';
 import { project, targets, bodyFat, GOALS } from '../src/logic/nutrition.js';
 import { reach } from '../src/scan/measure.js';
+import { findCamera } from '../src/scan/measure.js';
+import { look } from '../src/scan/vision.js';
 import { DISHES, search, total } from '../src/data/dishes.js';
 
 const dir = new URL('../public/assets/', import.meta.url), bin = fs.readFileSync(new URL('body.bin', dir));
@@ -121,4 +123,17 @@ test('the app only makes sound where it can mix with other apps', () => {
   const ios = { userAgent: 'iPhone', audioSession: { type: 'auto' } }; assert.equal(canMix(ios), true); assert.equal(ios.audioSession.type, 'ambient');
   assert.equal(canMix({ userAgent: 'iPhone', audioSession: Object.freeze({ type: 'auto' }) }), false); assert.equal(canMix({ userAgent: 'iPhone' }), false); assert.equal(canMix({ userAgent: 'Android' }), false);
   assert.equal(canMix({ userAgent: 'Macintosh', maxTouchPoints: 5 }), false); assert.equal(canMix({ userAgent: 'Macintosh', maxTouchPoints: 0 }), true);
+});
+
+test('the scan works out where the phone was held, so the chest is not read too big', () => {
+  const f = 720, h = 150, D = 210, t = 0.25, height = 170, c = Math.cos(t), s = Math.sin(t), row = (z) => 480 + (f * ((h - z) * c - D * s)) / (D * c + (h - z) * s);
+  const lm = Array.from({ length: 33 }, () => ({ x: 360, y: 0, v: 1 })); [[2, 5, 0.935], [11, 12, 0.797], [23, 24, 0.505], [25, 26, 0.262], [27, 28, 0.052]].forEach(([a, b, z]) => { lm[a].y = lm[b].y = row(z * height); });
+  const cam = findCamera({ w: 720, h: 960, lm }, 'front', height), real = (z) => (D * c + (h - z) * s) / f;
+  for (const z of [10, 60, 110, 140]) assert.ok(Math.abs(cam.cm(row(z)) / real(z) - 1) < 0.04, `${z}: ${cam.cm(row(z)) / real(z)}`);
+});
+test('a dressed person is not read as their clothes', () => {
+  const W = 200, H = 300, d = new Uint8ClampedArray(W * H * 4).fill(200), lm = Array.from({ length: 33 }, () => ({ x: 100, y: 40, v: 1 })), put = (i, x, y) => { lm[i].x = x; lm[i].y = y; };
+  put(2, 104, 40); put(5, 96, 40); put(0, 100, 46); put(7, 112, 42); put(8, 88, 42); put(9, 103, 52); put(10, 97, 52); put(11, 130, 75); put(12, 70, 75); put(23, 115, 155); put(24, 85, 155); put(25, 115, 220); put(26, 85, 220); put(27, 115, 280); put(28, 85, 280);
+  const fill = (x0, y0, x1, y1, c) => { for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) d.set([...c, 255], (y * W + x) * 4); }, skin = [150, 100, 76], r = { lm, w: W, h: H, mask: new Float32Array(W * H).fill(1) };
+  fill(80, 25, 120, 62, skin); assert.equal(look(d, W, H, r).dressed, true); fill(60, 62, 140, 160, skin); assert.equal(look(d, W, H, r).dressed, false);
 });
