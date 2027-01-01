@@ -131,7 +131,7 @@ let bodyKey;
 function refreshBody() {
   if (!fig) return; const b = bodies(app.model), look = store.get('look');
   if (bodyKey !== b) { bodyKey = b; fig.setBodies(b.now, b.later, b.p.sex, b.defNow, b.defLater); }
-  fig.setLook({ skin: look.skin || '#c08a64', hair: look.hair || '#17120f', hairStyle: hairOf(look, b.p.sex), beard: look.beard || 'none', fuzz: look.fuzz || (b.p.sex === 'male' ? 'light' : 'none') });
+  fig.setLook({ skin: look.skin || '#c08a64', hair: look.hair || '#17120f', hairStyle: hairOf(look, b.p.sex), hairFit: look.hairFit, beard: look.beard || 'none', beardFit: look.beardFit, beardColor: look.beardColor, fuzz: look.fuzz || (b.p.sex === 'male' ? 'light' : 'none') });
   holdText();
 }
 let queued; const typing = () => /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName) && main.contains(document.activeElement);

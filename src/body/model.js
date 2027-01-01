@@ -107,7 +107,7 @@ export class BodyModel {
 
   // A typical body for someone's height and weight, used until real measurements exist.
   typical({ sex, height, weight }) {
-    let a = -0.35, b = 1.6; const at = (t) => ({ sex, muscle: 0.5 - clamp(t - 0.35, 0, 0.65) * 0.45, weight: t, local: {} });
+    let a = -0.35, b = 1.6; const at = (t) => ({ sex, muscle: 0.5 - clamp(t - 0.35, 0, 0.65) * 0.45, weight: t, local: sex === 'female' ? { ...FEMALE } : {} });
     for (let i = 0; i < 11; i++) { const c = (a + b) / 2; if (this.mass(this.shape(at(c)), height) > weight) b = c; else a = c; }
     const p = at((a + b) / 2); return { ...p, m: this.measure(this.shape(p), sex, height) };
   }
@@ -171,6 +171,8 @@ export class BodyModel {
     return { ...unpack(v), misfit: r0 };
   }
 }
+// The base mesh has athletic shoulders and arms; an average woman is narrower there.
+const FEMALE = { shoulders: -0.45, neck: -0.5, arm: -0.35, forearm: -0.4, calf: -0.25, waist: -0.3, vshape: -0.2, bust: 0.35 };
 // How far each local control may roam from typical (one standard deviation).
 const SPREAD = { neck: 0.4, shoulders: 0.4, torsoW: 0.35, torsoD: 0.35, vshape: 0.3, waist: 0.45, belly: 0.25, hipW: 0.35, hipD: 0.35, butt: 0.35, bust: 0.35, pecs: 0.3, thigh: 0.4, thighFat: 0.35, calf: 0.4, calfFat: 0.4, arm: 0.45, armFat: 0.4, forearm: 0.4 };
 export function linsolve(A, b) {

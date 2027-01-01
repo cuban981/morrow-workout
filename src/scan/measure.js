@@ -83,7 +83,7 @@ export function readOutline(front0, side0, height, bias = BIAS) {
   const hairy = (v0, v, c, y, ends, size) => !!v0.isHair && ends.some((d, i) => d > 0 && v0.isHair(back(v, { x: c + (i ? 1 : -1) * (d - size * 0.008), y })));
   const shF = mid(F[11], F[12]), hpF = mid(F[23], F[24]), shS = mid(S[11], S[12]), hpS = mid(S[23], S[24]);
   const covered = (seg, L, v) => { const a = seg === 'thigh' ? 23 : 25; return v.bare ? [0, 1].filter((k) => !v.bare(lerp(L[a + k], L[a + 2 + k], 0.5))).length > 0 : false; }, skin = front0.bare && { bare: (p) => front0.bare(back(front, p)) };
-  const shorts = skin ? covered('thigh', F, skin) : false, over = shorts ? 0.12 : 0, top = front0.dressed ? 0.12 : 0, topS = side0.dressed || top ? 0.08 : 0, legs = skin && front0.dressed && covered('shin', F, skin) ? 0.12 : 0;
+  const shorts = skin ? covered('thigh', F, skin) : false, over = shorts ? 0.12 : 0, top = front0.dressed ? 0.04 : 0, topS = side0.dressed || top ? 0.03 : 0, legs = skin && front0.dressed && covered('shin', F, skin) ? 0.12 : 0;
   let armsClose = 0;
   for (const f of TORSO) {
     const p = between(cf, shF, hpF, f), hip = f > 0.86;

@@ -2,7 +2,7 @@
 
 A workout web app built around a 3D figure of your own body. Tap a muscle to train it. Press and hold the figure to see an estimate of where your program could take you.
 
-- **Body scan**: a front and a side photo are read on the device (MediaPipe pose model, served by this app). Photos are never uploaded or stored. You can also type tape measurements.
+- **Body scan**: a front and a side photo are read on the device (MediaPipe pose, face and hair models, served by this app). Photos are never uploaded or stored. You can also type tape measurements.
 - **Projection**: average results for your size, experience, program and calorie target, shown on a stylised figure. It is an estimate, not a promise or medical advice.
 - **Program, exercises, meals, calories, progress**: a weekly plan, a workout logger with rest timer, meal builder and charts.
 - **Sim mode**: start a workout from the main page and your figure, in gym clothes, does each exercise with the working muscles lit up (red for the main one, amber for those helping). Rests are timed, you set how long they last, and the next set or exercise follows. Regular mode is the checklist.
@@ -43,5 +43,5 @@ Muscle shapes, colours and borders: [Écorché](https://github.com/Charleeh/ecor
 
  Food recognition: [ViTamin-S](https://huggingface.co/jienengchen/ViTamin-S) (MIT), converted to 8-bit weights.
 
-Libraries: three.js (MIT), ONNX Runtime Web (MIT), MediaPipe Tasks Vision and pose model (Apache 2.0), Firebase (Apache 2.0), Figtree (OFL).
+Libraries: three.js (MIT), ONNX Runtime Web (MIT), MediaPipe Tasks Vision with its pose, face and hair models (Apache 2.0), Firebase (Apache 2.0), Figtree (OFL).
 Average lean-mass gain in the projection follows [Benito et al. 2020](https://pmc.ncbi.nlm.nih.gov/articles/PMC7068252/). Resting energy uses Mifflin-St Jeor, and body fat uses the US Navy tape method.

@@ -1,5 +1,6 @@
 import { store } from '../store.js';
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+import { HAIR_GROUPS, BEARDS, COLORS } from '../body/styles.js';
 export const $ = (s, r = document) => r.querySelector(s);
 export const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 export const metric = () => (store.get('look').units || (/^en-(US|LR)/.test(navigator.language) ? 'us' : 'metric')) === 'metric';
@@ -36,4 +37,18 @@ export function lineChart(host, points, fmt, label) {
 }
 
 export const hairOf = (look, sex) => look.hairStyle || (look.hairOn === false ? 'none' : sex === 'female' ? 'long' : 'short');
-export const HAIRSTYLES = [['none', 'Shaved'], ['buzz', 'Buzz'], ['short', 'Short'], ['curly', 'Curly'], ['afro', 'Afro'], ['long', 'Long'], ['waves', 'Long curly'], ['tied', 'Ponytail']], FUZZ = [['none', 'None'], ['light', 'Light'], ['full', 'More']], BEARDS = [['none', 'None'], ['stubble', 'Stubble'], ['full', 'Full']];
+export const FUZZ = [['none', 'None'], ['light', 'Light'], ['full', 'More']];
+// Hair and facial hair controls, shared by the scan review and the You page. The scan fills them in; these correct it.
+export function hairFields(look, sex) {
+  const style = hairOf(look, sex), beard = look.beard || 'none', opt = (now) => ([k, n]) => `<option value="${k}" ${k === now ? 'selected' : ''}>${n}</option>`, own = look.hair || '#17120f', bc = look.beardColor || '';
+  const sw = (name, label, list, now, first = '') => `<div class="swrow"><span>${label}</span><div class="sw" role="group" aria-label="${label}">${first}${list.map(([c, n]) => `<button type="button" data-${name}="${c}" style="--c:${c}" aria-pressed="${now === c}" aria-label="${n}"></button>`).join('')}${now && !list.some(([c]) => c === now) ? `<button type="button" data-${name}="${esc(now)}" style="--c:${esc(now)}" aria-pressed="true" aria-label="From your photos"></button>` : ''}</div></div>`;
+  return `<div class="look"><label class="field"><span>Hairstyle</span><span class="box"><select data-look="hairStyle">${HAIR_GROUPS.map(([g, l]) => `<optgroup label="${g}">${l.map(opt(style)).join('')}</optgroup>`).join('')}</select></span></label>${sw('hair', 'Hair color', COLORS, own)}
+    <label class="field"><span>Facial hair</span><span class="box"><select data-look="beard">${BEARDS.map(opt(beard)).join('')}</select></span></label>${beard === 'none' ? '' : sw('beardc', 'Facial hair color', COLORS, bc, `<button type="button" class="same" data-beardc="" aria-pressed="${!bc}">Same as hair</button>`)}
+    ${look.scan && Object.entries(look.scan).some(([k, v]) => JSON.stringify(look[k]) !== JSON.stringify(v)) ? '<button type="button" class="link" data-look-scan>Use the look from my photos</button>' : ''}</div>`;
+}
+// get/set: the look being edited. Picking a style by hand drops the scan's fine measurements for it.
+export function wireHair(el, get, set) {
+  $$('[data-look]', el).forEach((x) => (x.onchange = () => set({ ...get(), [x.dataset.look]: x.value, [x.dataset.look === 'beard' ? 'beardFit' : 'hairFit']: null })));
+  $$('[data-hair]', el).forEach((x) => (x.onclick = () => set({ ...get(), hair: x.dataset.hair }))); $$('[data-beardc]', el).forEach((x) => (x.onclick = () => set({ ...get(), beardColor: x.dataset.beardc || null })));
+  const back = $('[data-look-scan]', el); if (back) back.onclick = () => { const l = get(); set({ ...l, ...l.scan }); };
+}

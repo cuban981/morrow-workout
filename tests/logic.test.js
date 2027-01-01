@@ -9,6 +9,8 @@ import { project, targets, bodyFat, GOALS } from '../src/logic/nutrition.js';
 import { reach } from '../src/scan/measure.js';
 import { findCamera } from '../src/scan/measure.js';
 import { look } from '../src/scan/vision.js';
+import { nameHair, nameBeard } from '../src/scan/head.js';
+import { HAIR, HAIR_GROUPS, BEARD, BEARDS } from '../src/body/styles.js';
 import { DISHES, search, total } from '../src/data/dishes.js';
 
 const dir = new URL('../public/assets/', import.meta.url), bin = fs.readFileSync(new URL('body.bin', dir));
@@ -137,3 +139,20 @@ test('a dressed person is not read as their clothes', () => {
   const fill = (x0, y0, x1, y1, c) => { for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) d.set([...c, 255], (y * W + x) * 4); }, skin = [150, 100, 76], r = { lm, w: W, h: H, mask: new Float32Array(W * H).fill(1) };
   fill(80, 25, 120, 62, skin); assert.equal(look(d, W, H, r).dressed, true); fill(60, 62, 140, 160, skin); assert.equal(look(d, W, H, r).dressed, false);
 });
+
+// Hair and facial hair naming, on made-up readings
+const hairRead = (o) => ({ top: 1.1, low: 0, line: 0.62, temple: [0.5, 0.5], wide: [0.7, 0.7], eye: [0.7, 0.7], cheek: [0, 0], chin: [0, 0], neck: [0, 0], below: [0, 0], n: 200, color: [[20, 16, 14], [30, 24, 20], [60, 50, 40]], flow: 0.8, busy: 5, area: 0.5, ...o });
+test('hair is named from length, curl and hairline', () => {
+  const name = (o, low = 1.5, side = null, female = false) => nameHair(hairRead(o), side, low, female).hairStyle;
+  assert.equal(name({ top: 0.9, line: 0.9, area: 0 }), 'bald'); assert.equal(name({ top: 0.9, wide: [0.66, 0.66] }), 'buzz');
+  assert.match(name({ top: 1.4, flow: 0.3, wide: [1, 1] }), /^curly/); assert.equal(name({ top: 1.9, flow: 0.3, wide: [1.5, 1.5] }), 'afro');
+  const long = { low: 1.3, cheek: [0.95, 0.95], chin: [0.95, 0.95], neck: [0.9, 0.9] }; assert.equal(name(long, -1.5), 'long'); assert.equal(name({ ...long, flow: 0.35 }, -1.5), 'waves'); assert.equal(name(long, 1), 'bob');
+  assert.notEqual(name({ flow: 0.3 }, 0.5), 'waves', 'a beard below the cheeks is not long hair');
+  assert.equal(nameHair({ none: true }, null, 9, false).hairStyle, 'none');
+});
+test('facial hair is named from where the face is darker and rougher', () => {
+  const read = (d, t = 0.3) => ({ dark: { lip: 0.1, philtrum: 0.1, corner: 0.1, soul: 0.1, chin: 0.1, jaw: 0.5, burn: 0.4, ...d }, tex: Object.fromEntries(['lip', 'philtrum', 'corner', 'soul', 'chin', 'jaw', 'burn'].map((k) => [k, k in d ? t : 0])), grey: {}, sides: 2, under: 0.1, color: [30, 24, 20] }), name = (...a) => nameBeard([read(...a)]).beard;
+  assert.equal(name({}), 'none'); assert.equal(name({ lip: 1 }), 'moustache'); assert.equal(name({ soul: 0.9, chin: 0.9 }), 'goatee'); assert.equal(name({ lip: 1, soul: 0.9, chin: 0.9 }), 'circle');
+  assert.match(name({ lip: 1, soul: 1, chin: 1, jaw: 1.6, burn: 1.2 }), /short|full/); assert.match(name({ lip: 0.6, soul: 0.5, chin: 0.5, jaw: 0.9 }, 0.15), /stubble|shadow/); assert.equal(nameBeard([null, null]), null);
+});
+test('every hair and beard option has a style behind it', () => { for (const [, l] of HAIR_GROUPS) for (const [k] of l) assert.ok(HAIR[k], k); for (const [k] of BEARDS) assert.ok(BEARD[k], k); });

@@ -2,7 +2,8 @@
 // Body frame: x out, y up, z forward. `g` tips the whole body (90 = face down, -90 = face up).
 // p = torso lean, c = chest curl, hd = head tilt, tw = torso twist, sb = side bend, ua/fa/th/sh = limb directions,
 // *R overrides the right side, ft = foot pitch, clav = shoulder lift, anchor = what stays put.
-const N = { g: 0, p: 0, c: 0, hd: 0, tw: 0, sb: 0, ua: [.24, -1, .02], fa: [.16, -1, .22], th: [.05, -1, .02], sh: [.03, -1, -.03], ft: 0, hand: 0, clav: 0, anchor: 'feet' };
+// How this body stands. figure.js tunes the leg and arm directions to the body's own width, so these arrays change in place.
+export const N = { g: 0, p: 0, c: 0, hd: 0, tw: 0, sb: 0, ua: [.24, -1, .02], fa: [.16, -1, .22], th: [.05, -1, .02], sh: [.03, -1, -.03], ft: 0, hand: 0, clav: 0, anchor: 'feet' };
 const mv = (label, base, A, B, o = {}) => ({ label, a: { ...N, ...base, ...A }, b: { ...N, ...base, ...B }, beat: 1500, ...o });
 const sup = { g: -90, anchor: 'back', ua: [.35, -1, 0], fa: [.2, -1, .1], ft: 90 };
 

@@ -1,6 +1,8 @@
 // Reads a photo on this device. The heavy work runs in a worker so the page stays responsive, and every step has a time limit.
 import * as local from './detect.js';
-const MAX = 960; // long side in pixels: plenty for an outline, light enough for a phone
+import { readBeard, readHair, nameBeard, nameHair, UNIT, SIZE } from './head.js';
+const even = (v) => Math.max(4, Math.round(v / 4) * 4); // the body model stops dead on widths that aren't a multiple of 4
+const BIG = 2200, MAX = 960; // long side in pixels: plenty for an outline, light enough for a phone
 let engine, listeners = new Set(), progress = 0;
 const tell = (p) => { progress = p; for (const f of listeners) f(p); };
 export const onProgress = (f) => { listeners.add(f); f(progress); return () => listeners.delete(f); };
@@ -15,8 +17,9 @@ export function startWorker(w, at, tell, gone) {
     w.onerror = (e) => { e.preventDefault?.(); fail(new Error(e.message || 'worker')); };
     w.onmessage = ({ data: d }) => {
       if (d.progress != null) { tell(d.progress); if (!up) watch(45000); }
-      else if (d.ready) { up = true; clearTimeout(t); ok({ detect: (image) => new Promise((y, z) => { const id = ++n; jobs.set(id, { ok: y, no: z }); watch(30000); w.postMessage({ id, image }, [image.data.buffer]); }) }); }
+      else if (d.ready) { up = true; clearTimeout(t); ok({ detect: (image, what) => new Promise((y, z) => { const id = ++n; jobs.set(id, { ok: y, no: z }); watch(30000); w.postMessage({ id, image, what }, [image.data.buffer]); }) }); }
       else if (d.failed) fail(new Error(d.failed));
+      else if (/abort|unreachable|memory/i.test(d.error || '')) fail(new Error(d.error)); // the model is gone for good, so start a new one next time
       else { const j = jobs.get(d.id); jobs.delete(d.id); if (!jobs.size) clearTimeout(t); if (j) d.error ? j.no(new Error(d.error)) : j.ok(d.result); }
     };
     watch(45000); w.postMessage({ at });
@@ -27,7 +30,7 @@ export function loadVision(base) {
   return (engine ||= startWorker(new Worker(new URL('./worker.js', import.meta.url), { type: 'module' }), at, tell, () => { engine = null; }).catch(async (e) => {
     if (e instanceof ScanTimeout) throw e;
     console.warn('scan worker unavailable, using the page', e.message); // older browsers
-    await local.prepare(at, false, tell); return { detect: async (image) => local.detect(image) };
+    await local.prepare(at, false, tell); return { detect: async (image, what) => local.detect(image, what) };
   }).catch((e) => { engine = null; throw e; }));
 }
 
@@ -40,17 +43,49 @@ export async function shrink(source) {
     catch (e) { URL.revokeObjectURL(url); throw e; }
   }
   const sw = el.videoWidth || el.naturalWidth || el.width, sh = el.videoHeight || el.naturalHeight || el.height; if (!sw || !sh) throw new Error('empty picture');
-  const k = Math.min(1, MAX / Math.max(sw, sh)), c = document.createElement('canvas'); c.width = Math.round(sw * k); c.height = Math.round(sh * k);
-  c.getContext('2d', { willReadFrequently: true }).drawImage(el, 0, 0, c.width, c.height);
+  const at = (max) => { const k = Math.min(1, max / Math.max(sw, sh)), c = document.createElement('canvas'); c.width = even(sw * k); c.height = even(sh * k); const g = c.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high'; g.drawImage(el, 0, 0, c.width, c.height); return c; };
+  const c = at(MAX); if (Math.max(sw, sh) > MAX * 1.2) c.big = at(BIG); // a sharper copy, only for reading the head
   if (url) { el.src = ''; URL.revokeObjectURL(url); }
   return c;
 }
 
 export async function analyse(base, canvas) {
-  const eng = await loadVision(base), { width: W, height: H } = canvas, px = canvas.getContext('2d', { willReadFrequently: true });
-  const r = await eng.detect(px.getImageData(0, 0, W, H));
+  const { width: W, height: H } = canvas, px = canvas.getContext('2d', { willReadFrequently: true }), body = async () => { const e = await loadVision(base); return [e, await e.detect(px.getImageData(0, 0, W, H))]; };
+  const [eng, r] = await body().catch((e) => { if (e instanceof ScanTimeout) throw e; console.warn('scan restarted', e); return body(); }); // one fresh start if the model stopped
   if (!r) return { error: 'No person found. Use a plain background and good light.' };
-  return { ...r, ...look(px.getImageData(0, 0, W, H).data, W, H, r) };
+  const person = { ...r, ...look(px.getImageData(0, 0, W, H).data, W, H, r) };
+  try { Object.assign(person, await headOf(eng, canvas, person)); } catch (e) { console.warn('head', e); } // the body still counts if the head can't be read
+  if (canvas.big) { canvas.big.width = canvas.big.height = 0; canvas.big = null; }
+  return person;
+}
+
+// Reads the head from the sharper copy: face points, hair and beard. Sizes are in photo pixels of r (the body reading).
+async function headOf(eng, canvas, r) {
+  const src = canvas.big || canvas, q = src.width / r.w, L = r.lm, eye = { x: (L[2].x + L[5].x) / 2, y: (L[2].y + L[5].y) / 2 }, ear = { x: (L[7].x + L[8].x) / 2, y: (L[7].y + L[8].y) / 2 }, tall = ((L[27].y + L[28].y) / 2 - eye.y) / 0.89;
+  const c = document.createElement('canvas'); c.width = c.height = SIZE; const g = c.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high';
+  const crop = (x, y, size) => { g.fillStyle = '#888'; g.fillRect(0, 0, SIZE, SIZE); g.drawImage(src, x * q, y * q, size * q, size * q, 0, 0, SIZE, SIZE); return g.getImageData(0, 0, SIZE, SIZE); };
+  const find = async (size) => { const x = ear.x - size / 2, y = eye.y - size * 0.45, f = await eng.detect(crop(x, y, size), 'face'); return f && f.points.map((p) => ({ x: x + (p.x * size) / SIZE, y: y + (p.y * size) / SIZE })); };
+  let P = (await find(tall * 0.26)) || (await find(tall * 0.42)); const faced = !!P;
+  if (P && Math.hypot(P[168].x - eye.x, P[168].y - eye.y) > tall * 0.07) P = null; // that was someone else, or a picture on the wall
+  if (!P) { P = []; P[168] = { x: eye.x + (ear.x - eye.x) * 0.15, y: eye.y - tall * 0.004 }; P[152] = { x: P[168].x, y: P[168].y + tall * 0.068 }; }
+  const V = Math.hypot(P[152].x - P[168].x, P[152].y - P[168].y), size = (V * SIZE) / UNIT, ox = P[168].x - size / 2, oy = P[168].y - size * 0.42, near = crop(ox, oy, size), copy = new ImageData(near.data.slice(), SIZE, SIZE), m = await eng.detect(copy, 'hair'); if (!m) return {};
+  const Q = []; P.forEach((p, i) => { Q[i] = { x: ((p.x - ox) * SIZE) / size, y: ((p.y - oy) * SIZE) / size }; });
+  const hairAt = (x, y) => (m.mask[Math.min(m.h - 1, Math.round((y * m.h) / SIZE)) * m.w + Math.min(m.w - 1, Math.round((x * m.w) / SIZE))] || 0) / 255, hair = readHair(near, hairAt, Q), beard = faced && P.length > 400 ? readBeard(near, hairAt, Q) : null;
+  // the whole upper body, for how far long hair reaches and which parts of the outline are hair
+  const wide = tall * 0.95, wx = ear.x - wide / 2, wy = eye.y - wide * 0.2, far = await eng.detect(crop(wx, wy, wide), 'hair'), M = (x, y) => { const X = Math.round(((x - wx) / wide) * far.w), Y = Math.round(((y - wy) / wide) * far.h); return X >= 0 && Y >= 0 && X < far.w && Y < far.h && far.mask[Y * far.w + X] > 110; };
+  const on = (x, y) => M(x, y) && r.mask[Math.round(y) * r.w + Math.round(x)] > 0.4, sh = (L[11].y + L[12].y) / 2, hip = (L[23].y + L[24].y) / 2, step = tall / 250; let low = eye.y, miss = 0;
+  for (let y = eye.y; y < Math.min(r.h - 1, eye.y + tall * 0.7); y += step) { let n = 0; for (let x = ear.x - tall * 0.22; x < ear.x + tall * 0.22; x += step) if (on(x, y)) n++; if (n * step > tall * 0.014) { low = y; miss = 0; } else if (++miss > 6) break; } // one unbroken fall of hair, so dark trousers don't count
+  const isHair = (p) => { let n = 0; for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) if (M(p.x + i * 2, p.y + j * 2)) n++; return n > 4; }, out = { head: { hair, beard, low: ((sh - low) / tall) * 17 }, isHair, hairLength: low > sh ? (low - sh) / (hip - sh) : 0 };
+  const skin = beard?.skin.filter((c) => c[0] > c[2] * 1.05 && c[0] >= c[1] * 0.98); if (skin?.length > 7) out.tone = toTone(skin, 0.5, true).hex;
+  return out;
+}
+
+// Hair, facial hair and skin from both photos together.
+export function lookOf(front, side, sex) {
+  const f = front.head, s = side.head, out = {}; if (front.tone || side.tone) out.skin = front.tone || side.tone;
+  if (!f && !s) { if (front.hairStyle) out.hairStyle = front.hairStyle; if (front.hairColor) out.hair = front.hairColor; return out; }
+  const n = nameHair(f?.hair, s?.hair, Math.min(f?.low ?? 9, s?.low ?? 9), sex === 'female', f?.low); out.hairStyle = n.hairStyle; out.hairFit = n.hairFit; if (n.hairColor) out.hair = n.hairColor;
+  const b = sex === 'male' ? nameBeard([f?.beard, s?.beard]) : null; out.beard = b?.beard || 'none'; out.beardFit = b?.beardFit; out.beardColor = b?.beardColor; return out;
 }
 
 const shade = ([R, G, B]) => { const t = R + G + B + 1; return [R / t, G / t, Math.log(t)]; };
@@ -68,8 +103,8 @@ export function look(d, W, H, r) {
   const dressed = !ref || belly.filter((c) => like(c, shade(ref.raw))).length < belly.length * 0.4, tone = dressed || !torso ? face : torso;
   // Is the spot at p bare skin? Compares its colour with the person's own skin, allowing for shadow.
   const want = tone && shade(tone.raw), bare = (p) => { if (!want) return !dressed; const q = at(p); return !q || like(q, want); };
-  const dark = want && ((p) => { const q = at(p); return q ? shade(q)[2] - want[2] : 0; }), hair = want && findHair(d, W, H, r, eye, size, want);
-  return { tone: tone?.hex, bare, dressed, ...headHair(r, dark), ...(hair || {}) };
+  const hair = want && findHair(d, W, H, r, eye, size, want);
+  return { tone: tone?.hex, bare, dressed, ...(hair || {}) };
 }
 function faceTone(at, L, eye, size) {
   const to = (a, b, f, dy) => ({ x: L[a].x + (L[b].x - L[a].x) * f, y: L[a].y + (L[b].y - L[a].y) * f + dy * size }), out = [{ x: eye.x, y: eye.y - 0.03 * size }, { x: L[0].x, y: (L[0].y + eye.y) / 2 }];
@@ -95,15 +130,6 @@ function findHair(d, W, H, r, eye, size, want) {
   const jaw = ear.y + 0.035 * size; let out = 0; for (const s of [-1, 1]) { let x = ear.x; while (on(Math.round(x), Math.round(jaw))) x += s; out += Math.abs(x - ear.x); }
   const long = len > 0.1, full = long && out > (back ? 0.2 : 0.175) * size, lum = (col[0] + col[1] + col[2]) / 3;
   return { isHair, hairColor: '#' + col.map((v) => Math.round(v * (lum < 45 ? 0.6 : 0.85)).toString(16).padStart(2, '0')).join(''), ...(long ? { hairStyle: full ? 'waves' : 'long', hairLength: len } : {}) };
-}
-// A first guess at hair and beard, from how dark the jaw is and how far the hair stands above the eyes. The person can change it.
-function headHair(v, dark) {
-  if (!dark) return {};
-  const L = v.lm, eye = { x: (L[2].x + L[5].x) / 2, y: (L[2].y + L[5].y) / 2 }, mouth = { x: (L[9].x + L[10].x) / 2, y: (L[9].y + L[10].y) / 2 }, H = ((L[27].y + L[28].y) / 2 - eye.y) / 0.89, e = mouth.y - eye.y;
-  const jaw = [-0.5, -0.25, 0, 0.25].map((k) => dark({ x: mouth.x + k * e, y: mouth.y + e * 0.55 })), cheek = [-0.45, 0.45].map((k) => dark({ x: mouth.x + k * e, y: mouth.y - e * 0.45 })), beard = [...jaw].sort((a, b) => a - b)[1] < Math.max(...cheek) - 0.35;
-  const mx = (L[7].x + L[8].x) / 2, tops = [-0.04, -0.03, 0.03, 0.04].map((k) => { let y = Math.round(eye.y); const x = Math.round(mx + k * H); while (y > 0 && v.mask[y * v.w + x] > 0.5) y--; return (eye.y - y) / H; }).sort((a, b) => a - b), top = tops[1];
-  const scalp = dark({ x: eye.x, y: eye.y - 0.055 * H });
-  return { beard, hairStyle: top > 0.105 ? 'afro' : top > 0.072 ? 'curly' : scalp > -0.6 ? 'none' : 'short', probe: { cheek, jaw, tops, scalp } };
 }
 const md = (px) => [0, 1, 2].map((c) => px.map((p) => p[c]).sort((x, y) => x - y)[px.length >> 1]);
 function patch(d, W, H, x, y, n = 3) {

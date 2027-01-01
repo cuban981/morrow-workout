@@ -4,9 +4,9 @@ import { profile, plan, STARTER, STARTER_PLAN } from '../me.js';
 import { GOALS, ACTIVITY } from '../logic/nutrition.js';
 import { EQUIPMENT, MUSCLES } from '../data/exercises.js';
 import { buildPlan } from '../logic/plan.js';
-import { analyse, loadVision, onProgress, shrink, ScanTimeout } from '../scan/vision.js';
+import { analyse, lookOf, loadVision, onProgress, shrink, ScanTimeout } from '../scan/vision.js';
 import { measureScan, checkView } from '../scan/measure.js';
-import { $, $$, chips, field, num, metric, LEN, MASS, esc, toast, HAIRSTYLES, BEARDS, hairOf } from './kit.js';
+import { $, $$, chips, field, num, metric, LEN, MASS, esc, toast, hairFields, wireHair } from './kit.js';
 
 const SITES = { neck: ['Neck', 'Just below the Adam\u2019s apple'], chest: ['Chest', 'Around the fullest part'], waist: ['Waist', ''], hips: ['Hips', 'Around the widest part'], arm: ['Upper arm', 'Relaxed, halfway down'], thigh: ['Thigh', 'A hand below the crotch'], calf: ['Calf', 'The widest part'] };
 const RANGE = { neck: [22, 65], chest: [55, 190], waist: [45, 200], hips: [55, 200], arm: [14, 70], thigh: [28, 110], calf: [18, 70] };
@@ -52,13 +52,14 @@ function draw() {
     measure: () => `${head(scanNote ? 'Check your measurements' : 'Your measurements', scanNote ? 'Photo measurements are estimates. Correct any you know from a tape.' : 'Fill in what you can. Waist, chest, hips and arm matter most.')}
       ${scanNote?.length ? `<ul class="warn">${scanNote.map((w) => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}
       <div class="grid2">${Object.entries(SITES).map(([k, [n, h]]) => `<div>${field('m-' + k, n, p.m[k] ? (p.m[k] * L.k).toFixed(1) : '', L.u)}<small class="hint">${k === 'waist' ? (p.sex === 'female' ? 'At the narrowest point' : 'Level with your navel') : h}</small></div>`).join('')}</div>
-      ${scanNote ? chips('hs', HAIRSTYLES, hairOf(look(), p.sex), 'Your hair') + chips('bd', BEARDS, look().beard || 'none', 'Your beard') : ''}
+      ${scanNote && draft.look ? `<h3>Hair from your photos</h3>${hairFields(draft.look, p.sex)}` : ''}
       <p class="err" role="alert"></p><footer><button type="button" class="ghost" data-go="scan">Back to scan</button><button class="primary">Show my figure</button></footer>`,
   };
   dlg.innerHTML = `<form method="dialog" novalidate>${views[step]()}</form>`;
   dlg.scrollTop = 0;
   $('[data-x]', dlg).onclick = () => { if (draft.fresh && draft.saved) finish(); else dlg.close(); };
   $$('[data-go]', dlg).forEach((b) => (b.onclick = () => { read(false); step = b.dataset.go; draw(); }));
+  wireHair(dlg, () => draft.look, (l) => { const at = dlg.scrollTop, f = $('form', dlg).scrollTop; read(false); draft.look = l; draw(); dlg.scrollTop = at; $('form', dlg).scrollTop = f; });
   $$('[name=units]', dlg).forEach((r) => (r.onchange = () => { read(false); store.set('look', { ...store.get('look'), units: r.value }); draw(); }));
   $$('[name=focus]', dlg).forEach((c) => (c.onchange = () => { if ($$('[name=focus]:checked', dlg).length > 2) { c.checked = false; toast('Pick up to two'); } }));
   $$('[data-shot]', dlg).forEach((i) => (i.onchange = () => i.files[0] && addShot(i.dataset.shot, i.files[0])));
@@ -92,9 +93,9 @@ function next() {
   if (step === 'program') { store.set('profile', { ...p }); savePlan(p, pl); if (!fresh) return finish(); step = 'scan'; return draw(); }
   if (step === 'scan') return build();
   if (step === 'measure') {
-    if (scanNote) store.set('look', { ...look(), hairStyle: $('[name=hs]:checked', dlg)?.value || 'short', beard: $('[name=bd]:checked', dlg)?.value || 'none' });
+    
     if (Object.keys(p.m).filter((k) => k !== 'shoulders').length < 3) { $('.err', dlg).textContent = 'Fill in at least three, or go back and scan.'; return; }
-    p.source = scanNote ? 'scan' : p.source || 'tape'; store.set('profile', { ...p }); if (!plan()) savePlan(p, pl); logBody(); finish(true);
+    if (scanNote && draft.look) store.set('look', draft.look); p.source = scanNote ? 'scan' : p.source || 'tape'; store.set('profile', { ...p }); if (!plan()) savePlan(p, pl); logBody(); finish(true);
   }
 }
 function logBody() { const { p } = draft; store.put('body', today(), { at: Date.now(), kg: p.weight, m: { ...p.m } }); }
@@ -115,8 +116,9 @@ async function addShot(k, source) {
 function build() {
   const { p } = draft, r = measureScan(model, shots.front.view, shots.side.view, { sex: p.sex, height: p.height, weight: p.weight });
   p.m = Object.fromEntries(Object.entries(r.cm).map(([k, v]) => [k, Math.round(v * 10) / 10])); p.shape = r.shape; p.source = 'scan'; scanNote = r.warnings;
-  const f = shots.front.view, s = shots.side.view, l = { ...look() }; if (f.tone && !l.skinPicked) l.skin = f.tone;
-  const long = [s, f].find((v) => v.hairLength > 0), seen = long?.hairStyle || f.hairStyle || s.hairStyle; if (long || !l.hairStyle) l.hairStyle = p.sex === 'female' && seen === 'short' ? 'long' : seen; if (f.hairColor && !l.hairPicked) l.hair = f.hairColor; l.beard ||= p.sex === 'male' && (f.beard || s.beard) ? 'full' : 'none'; store.set('look', l);
+  // a new scan is a new look: everything the photos show replaces what was saved before
+  const seen = lookOf(shots.front.view, shots.side.view, p.sex), { skinPicked, hairPicked, ...old } = look(); draft.look = { ...old, hairFit: null, beardFit: null, beardColor: null, ...seen, scan: { hairFit: null, beardFit: null, beardColor: null, ...seen } };
+  if (!seen.skin || !seen.hairStyle) scanNote = [...scanNote, `The photos didn\u2019t show your ${!seen.skin && !seen.hairStyle ? 'skin color and hair' : seen.skin ? 'hair' : 'skin color'} clearly enough, so set ${seen.skin ? 'it below' : 'it on the You page'}.`];
   step = 'measure'; draw();
 }
 

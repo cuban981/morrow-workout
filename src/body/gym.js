@@ -1,6 +1,7 @@
 // Clothes. A sports bra for the female body, and gym clothes for sim mode: a tank top and shorts cut from the figure's own surface, plus shoes on the foot bones.
 // They follow every body shape, pose and projection. Edges are drawn per pixel, so hems and straps stay smooth.
 import * as THREE from 'three';
+import { soft } from './hair.js';
 
 // How far a point of the resting body is inside each garment, in figure units. arm: how much the arm moves that point.
 // st: height and depth on the standing body, so hems hang level.
@@ -14,7 +15,7 @@ export const CUT = `uniform vec4 uG0, uG1; // shoulder x, shoulder y, neck y, ne
   float braIn(vec3 p, float arm, vec2 st){
     float x=abs(p.x), front=smoothstep(-.3,.3,p.z-uG0.w), up=smoothstep(uG0.y-1.7,uG0.y-.1,p.y), side=mix(uG0.x*1.25,uG0.x*mix(.62,.80,front),up)-x;
     float w=uG0.x*mix(.34,.47,front), dip=mix(uG0.z-1.15,uG0.z-1.75,front), t=x/w, neck=(dip+2.*t*t*t*t-p.y)/sqrt(1.+pow(8.*t*t*t/w,2.));
-    side=min(side,(mix(.55,.9,up)-arm)*3.); return min(min(side,neck),st.x-(uUnder.x+uUnder.y*st.y)); }
+    side=min(side,(mix(.55,.9,up)-arm)*3.); return min(min(min(side,neck),uG0.z+.8-p.y),st.x-(uUnder.x+uUnder.y*st.y)); }
   float sockIn(vec3 p){ return min(uG1.z+1.25-p.y,2.); }`;
 
 const COLORS = { bra: ['#2b3136', '#d9ddd8'], top: ['#58635f', '#dfe2dc'], shorts: ['#1f2a31', '#1f2a31'] };
@@ -30,8 +31,7 @@ export function garment(name, model, geo, u, NOISE) {
       ${CUT}
       vec3 bump(vec3 p, vec3 n, float h){ vec3 sx=dFdx(p), sy=dFdy(p); vec3 r1=cross(sy,n), r2=cross(n,sx); float det=dot(sx,r1); vec3 g=sign(det)*(dFdx(h)*r1+dFdy(h)*r2); return normalize(max(abs(det),1e-9)*n-clamp(g,-abs(det)*.6,abs(det)*.6)); }
       ` + s.fragmentShader
-      .replace('#include <map_fragment>', `float inside=${bra ? 'braIn' : top ? 'topIn' : 'shortsIn'}(vR,vArm,vS); if(inside<0.) discard;
-        float e=fwidth(inside)+.004, hem=1.-smoothstep(.13-e,.13+e,inside), seam=1.-smoothstep(0.,e+.012,abs(inside-.13));
+      .replace('#include <map_fragment>', `float inside=${bra ? 'braIn' : top ? 'topIn' : 'shortsIn'}(vR,vArm,vS); float e=fwidth(inside)+.004; if(inside<-e) discard; diffuseColor.a=smoothstep(-e,e,inside); float hem=1.-smoothstep(.13-e,.13+e,inside), seam=1.-smoothstep(0.,e+.012,abs(inside-.13));
         ${bra ? 'float low=vS.x-(uUnder.x+uUnder.y*vS.y); hem=1.-smoothstep(.26-e,.26+e,low); seam=max(1.-smoothstep(0.,e+.012,abs(inside-.09)),1.-smoothstep(0.,e+.012,abs(low-.26)))*.8;' : ''}
         vec4 S=texture2D(tSel,vU); vec3 cloth=mix(uColor,${top ? 'uTrim' : 'uColor*1.5'},hem); cloth*=(.93+.12*vn(vR*30.))*(1.-.35*seam); if(!gl_FrontFacing) cloth*=.35;
         float on=smoothstep(.35,.65,S.r)*uSel, edge=smoothstep(.12,.42,S.r)*(1.-smoothstep(.58,.92,S.r))*uSel, also=smoothstep(.35,.65,S.g)*uSel*(1.-on);
@@ -40,7 +40,7 @@ export function garment(name, model, geo, u, NOISE) {
       .replace('#include <normal_fragment_maps>', `{ vec3 q=vR; float fold=${bra ? 'sin(q.y*95.)*.0011;' : 'vn(vec3(q.x*1.5,q.y*.55,q.z*1.5)+3.)*.16+vn(vec3(q.x*3.1+q.y*.8,q.y*1.2,q.z*3.1))*.07+vn(q*42.)*.004;'} normal=bump(-vViewPosition,normal,fold*smoothstep(.0,.35,inside)); }`)
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += glow;');
   };
-  mat.customProgramCacheKey = () => 'gym-' + name;
+  soft(mat); mat.customProgramCacheKey = () => 'gym-' + name;
   const g = new THREE.BufferGeometry(), mesh = new THREE.SkinnedMesh(g, mat);
   for (const k of ['uv', 'skinIndex', 'skinWeight', 'aArm', 'aS']) g.setAttribute(k, geo.attributes[k]);
   for (const k of ['position', 'normal']) { g.setAttribute(k, new THREE.BufferAttribute(new Float32Array(nr * 3), 3)); g.morphAttributes[k] = [new THREE.BufferAttribute(new Float32Array(nr * 3), 3)]; }
@@ -49,7 +49,7 @@ export function garment(name, model, geo, u, NOISE) {
 
   // P: resting surface in figure units, one entry per body vertex. N: its normals. J: joints.
   const near = (P, J, firm) => { // rough selection, a little bigger than the garment
-    const hip = J.thighL.y, lo = bra ? hip + (J.uarmL.y - hip) * 0.2 : top ? hip - 0.5 : J.shinL.y + 0.3, hi = top ? J.neck.y + (firm ? 1.1 : 0.5) : hip + 1.5, keep = new Uint8Array(meta.nv);
+    const hip = J.thighL.y, lo = bra ? hip + (J.uarmL.y - hip) * 0.2 : top ? hip - 0.5 : J.shinL.y + 0.3, hi = top ? J.neck.y + (firm ? 1.5 : 0.5) : hip + 1.5, keep = new Uint8Array(meta.nv);
     for (let i = 0; i < meta.nv; i++) keep[i] = P[i * 3 + 1] > lo && P[i * 3 + 1] < hi && model.armWeight[i] < 0.95 && Math.abs(P[i * 3]) < J.uarmL.x * 1.7 ? 1 : 0;
     return keep;
   };
