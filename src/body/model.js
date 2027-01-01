@@ -96,19 +96,19 @@ export class BodyModel {
   }
 
   // Body mass from volume, at roughly the density of a person.
-  mass(P, heightCm) {
+  mass(P, heightCm, sex = 'male') {
     const { geo, tri } = this.a, [lo, hi] = this.extent(P), k = (heightCm / (hi - lo)) ** 3; let v = 0;
     for (let t = 0; t < tri.length; t += 3) {
       const a = geo[tri[t]] * 3, b = geo[tri[t + 1]] * 3, c = geo[tri[t + 2]] * 3;
       v += P[a] * (P[b + 1] * P[c + 2] - P[b + 2] * P[c + 1]) + P[a + 1] * (P[b + 2] * P[c] - P[b] * P[c + 2]) + P[a + 2] * (P[b] * P[c + 1] - P[b + 1] * P[c]);
     }
-    return Math.abs(v / 6) * k * 0.00101;
+    return Math.abs(v / 6) * k * DENSITY[sex];
   }
 
   // A typical body for someone's height and weight, used until real measurements exist.
   typical({ sex, height, weight }) {
-    let a = -0.35, b = 1.6; const at = (t) => ({ sex, muscle: 0.5 - clamp(t - 0.35, 0, 0.65) * 0.45, weight: t, local: sex === 'female' ? { ...FEMALE } : {} });
-    for (let i = 0; i < 11; i++) { const c = (a + b) / 2; if (this.mass(this.shape(at(c)), height) > weight) b = c; else a = c; }
+    let a = -0.6, b = 1.7; const at = (t) => ({ sex, muscle: 0.5 - clamp(t - 0.35, 0, 0.65) * 0.45, weight: t, local: sex === 'female' ? { ...FEMALE } : {} });
+    for (let i = 0; i < 11; i++) { const c = (a + b) / 2; if (this.mass(this.shape(at(c)), height, sex) > weight) b = c; else a = c; }
     const p = at((a + b) / 2); return { ...p, m: this.measure(this.shape(p), sex, height) };
   }
 
@@ -141,7 +141,7 @@ export class BodyModel {
   // Finds the most natural body that explains the evidence. Every control starts from a typical person of this height
   // and weight and only moves as far as the evidence supports, so one bad reading cannot distort the figure.
   // girths: {waist: cm}, outline: [{seg, f, w?, d?, over?}] in cm, sigma: trust in girths as a fraction.
-  fit({ sex, height, weight, girths = {}, sigma = 0.02, sigmas = {}, outline = [], start = null, muscle = null }) {
+  fit({ sex, height, weight, girths = {}, sigma = 0.02, sigmas = {}, overs = {}, outline = [], start = null, muscle = null, massSigma = 0.03 }) {
     const base = start || this.typical({ sex, height, weight }), names = Object.keys(SPREAD).filter((k) => k !== 'bust' || sex === 'female');
     const mu = [muscle ?? base.muscle, base.weight, ...names.map((k) => base.local[k] || 0)], sd = [start ? 0.05 : 0.22, start ? 0.35 : 0.3, ...names.map((k) => SPREAD[k])];
     const nuis = outline.length ? 2 : 0; for (let i = 0; i < nuis; i++) { mu.push(0); sd.push(0.05); } // each photo may be a little off in scale
@@ -149,8 +149,8 @@ export class BodyModel {
     const keys = Object.keys(girths).filter((k) => girths[k] > 0), n = mu.length;
     const see = (v) => { // residuals in units of their expected error, plus how to treat each
       const p = unpack(v), P = this.shape(p), [lo, hi] = this.extent(P), cm = height / (hi - lo), r = [];
-      r.push([(this.mass(P, height) / weight - 1) / 0.03, 0, 1]);
-      for (const k of keys) r.push([Math.log(this.measureOne(P, k, sex, cm) / girths[k]) / (sigmas[k] || (k === 'shoulders' ? Math.max(sigma, 0.04) : sigma)), 0]);
+      r.push([(this.mass(P, height, sex) / weight - 1) / massSigma, 0, 1]);
+      for (const k of keys) r.push([Math.log(this.measureOne(P, k, sex, cm) / girths[k]) / (sigmas[k] || (k === 'shoulders' ? Math.max(sigma, 0.04) : sigma)), overs[k] || 0]);
       for (const o of outline) {
         const c = this.cut(P, this.levelY(P, o.seg, o.f), o.seg !== 'torso', o.yaw);
         if (o.w) r.push([(Math.log((c[0] * cm) / o.w) + v[n - 2]) / 0.045, o.over || 0]); if (o.d) r.push([(Math.log((c[1] * cm) / o.d) + v[n - 1]) / 0.05, o.overD || 0]);
@@ -165,14 +165,18 @@ export class BodyModel {
       const A = mu.map((_, a) => mu.map((_, b) => { let s = a === b ? 1 / sd[a] ** 2 : 0; for (let j = 0; j < W.length; j++) s += J[a][j] * J[b][j] * W[j]; return s; }));
       const g = mu.map((m, a) => { let s = (v[a] - m) / sd[a] ** 2; for (let j = 0; j < W.length; j++) s += J[a][j] * r0[j][0] * W[j]; return -s; });
       const d = linsolve(A, g), step = Math.min(1, 0.6 / Math.max(...d.map(Math.abs)));
-      v = v.map((x, i) => (i === 0 ? clamp(x + d[i] * step, 0, 1) : i === 1 ? clamp(x + d[i] * step, -0.4, 1.7) : clamp(x + d[i] * step, -1.3, 1.3))); r0 = see(v);
+      v = v.map((x, i) => (i === 0 ? clamp(x + d[i] * step, 0, 1) : i === 1 ? clamp(x + d[i] * step, -0.6, 1.7) : clamp(x + d[i] * step, -1.3, 1.3))); r0 = see(v);
       if (Math.max(...d.map(Math.abs)) < 0.01) break;
     }
     return { ...unpack(v), misfit: r0 };
   }
 }
 // The base mesh has athletic shoulders and arms; an average woman is narrower there.
-const FEMALE = { shoulders: -0.45, neck: -0.5, arm: -0.35, forearm: -0.4, calf: -0.25, waist: -0.3, vshape: -0.2, bust: 0.35 };
+// Set so that chest, waist, hips and legs match the averages for women of the same height and weight in the US Army's
+// public ANSUR II body survey, from 52 to 88 kg.
+const FEMALE = { shoulders: -0.45, forearm: -0.4, neck: 0.04, torsoW: 0.13, torsoD: 0.38, vshape: -0.32, waist: -0.19, belly: -0.43, hipW: -0.38, hipD: 0.22, butt: 0.06, bust: 0.1, thigh: 0.13, thighFat: 0.16, calfFat: 0.12, arm: -0.14, armFat: 0.18 };
+// Kilograms per cubic centimeter of mesh that make those sizes and the scales agree.
+const DENSITY = { male: 0.00101, female: 0.001053 };
 // How far each local control may roam from typical (one standard deviation).
 const SPREAD = { neck: 0.4, shoulders: 0.4, torsoW: 0.35, torsoD: 0.35, vshape: 0.3, waist: 0.45, belly: 0.25, hipW: 0.35, hipD: 0.35, butt: 0.35, bust: 0.35, pecs: 0.3, thigh: 0.4, thighFat: 0.35, calf: 0.4, calfFat: 0.4, arm: 0.45, armFat: 0.4, forearm: 0.4 };
 export function linsolve(A, b) {

@@ -19,6 +19,6 @@ export function bodies(model) {
   const m = real ? { ...model.measure(model.shape(fit), p.sex, p.height), ...(old ? {} : given) } : typical.m;
   const now = model.shape(fit), sets = pl.sessions && weeklySets(pl.sessions), pr = project({ ...p, m }, pl, sets);
   const later = model.fit({ ...p, weight: pr.weight, girths: pr.m, sigma: 0.015, start: fit, muscle: Math.min(1, fit.muscle + Math.max(0, pr.dLean) * 0.055) });
-  last = { p, pl, m, real, now, later: model.shape(later), pr, bf: bodyFat({ ...p, m }), defNow: definition(pr.bf0, p.sex, fit.muscle), defLater: definition(pr.bf1, p.sex, later.muscle), mass: model.mass(now, p.height), targets: targets({ ...p, m }, pl) };
+  last = { p, pl, m, real, now, later: model.shape(later), pr, bf: bodyFat({ ...p, m }), defNow: definition(pr.bf0, p.sex, fit.muscle), defLater: definition(pr.bf1, p.sex, later.muscle), mass: model.mass(now, p.height, p.sex), targets: targets({ ...p, m }, pl) };
   return last;
 }

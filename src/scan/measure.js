@@ -69,6 +69,8 @@ export function yawOf(front, side) {
   const r = (a, b, floor) => clamp((Math.abs(S[a].x - S[b].x) / hs - floor) / (Math.abs(F[a].x - F[b].x) / hf), 0, 0.8);
   return Math.asin((r(11, 12, 0.02) + r(23, 24, 0.01)) / 2);
 }
+// A clothed edge is only a limit: the body is somewhere inside it. So it can slim the figure but all but never widen it.
+const LIMIT = 0.002, FABRIC = 1; // FABRIC: cm of cloth and air across a snug outfit
 
 export function readOutline(front0, side0, height, bias = BIAS) {
   const front = upright(front0), side = upright(side0), F = front.lm, S = side.lm, cf = findCamera(front, 'front', height), cs = findCamera(side, 'side', height), H = tall(F), warnings = [], outline = [];
@@ -83,7 +85,8 @@ export function readOutline(front0, side0, height, bias = BIAS) {
   const hairy = (v0, v, c, y, ends, size) => !!v0.isHair && ends.some((d, i) => d > 0 && v0.isHair(back(v, { x: c + (i ? 1 : -1) * (d - size * 0.008), y })));
   const shF = mid(F[11], F[12]), hpF = mid(F[23], F[24]), shS = mid(S[11], S[12]), hpS = mid(S[23], S[24]);
   const covered = (seg, L, v) => { const a = seg === 'thigh' ? 23 : 25; return v.bare ? [0, 1].filter((k) => !v.bare(lerp(L[a + k], L[a + 2 + k], 0.5))).length > 0 : false; }, skin = front0.bare && { bare: (p) => front0.bare(back(front, p)) };
-  const shorts = skin ? covered('thigh', F, skin) : false, over = shorts ? 0.12 : 0, top = front0.dressed ? 0.04 : 0, topS = side0.dressed || top ? 0.03 : 0, legs = skin && front0.dressed && covered('shin', F, skin) ? 0.12 : 0;
+  const shorts = skin ? covered('thigh', F, skin) : false, over = shorts ? 0.03 : 0, top = front0.dressed ? LIMIT : 0, topS = side0.dressed || top ? LIMIT : 0, legs = skin && front0.dressed && covered('shin', F, skin) ? LIMIT : 0;
+  const under = (cm, clothed) => (cm > 4 && clothed ? cm - FABRIC : cm);
   let armsClose = 0;
   for (const f of TORSO) {
     const p = between(cf, shF, hpF, f), hip = f > 0.86;
@@ -100,7 +103,7 @@ export function readOutline(front0, side0, height, bias = BIAS) {
       for (const k of [0, 1]) { const ax = armAt(S, k, y); if (ax != null && (ax - c > ds[1] * 0.5 || c - ax > ds[0] * 0.5)) arm = true; }
       return ds[0] + ds[1];
     }, q.y, tall(S) * 0.004) * cs.cm(q.y);
-    outline.push({ seg: 'torso', f, w: fix('t', f, 'w', w) || 0, d: fix('t', f, 'd', d) || 0, over: top || (hip ? over : 0), overD: arm ? 0.06 : topS || (hip ? over : 0), yaw });
+    outline.push({ seg: 'torso', f, w: under(fix('t', f, 'w', w), top) || 0, d: under(fix('t', f, 'd', d), topS) || 0, over: top || (hip ? over : 0), overD: arm ? 0.06 : topS || (hip ? over : 0), yaw });
   }
   if (armsClose > 3) warnings.push('Your arms hid part of your waist. Holding them a little away from your sides gives a better reading.');
   for (const seg of ['thigh', 'shin']) for (const f of LEG[seg]) {
@@ -112,30 +115,33 @@ export function readOutline(front0, side0, height, bias = BIAS) {
     // Side: only when the legs overlap or stand clear of each other, so one leg is measured and not two.
     const ds = [0, 1].map((k) => { const p = between(cs, S[a + k], S[a + 2 + k], f); return steady((y) => reach(side, { x: p.x, y }, 1, 0) + reach(side, { x: p.x, y }, -1, 0), p.y, H * 0.003) * cs.cm(p.y); }).filter((x) => x > 0), d = ds.length ? Math.min(...ds) : 0;
     const clothed = legs || (seg === 'thigh' && f < 0.85 ? over : 0);
-    outline.push({ seg, f, w: fix(seg[0] === 't' ? 'h' : 's', f, 'w', w) || 0, d: fix(seg[0] === 't' ? 'h' : 's', f, 'd', d) || 0, over: clothed, overD: Math.min(clothed || 1, 0.15), leg: 1 });
+    outline.push({ seg, f, w: under(fix(seg[0] === 't' ? 'h' : 's', f, 'w', w), legs) || 0, d: under(fix(seg[0] === 't' ? 'h' : 's', f, 'd', d), legs) || 0, over: clothed, overD: Math.min(clothed || 1, 0.15), leg: 1 });
   }
   if (top) warnings.push('Your clothes cover your shape, so this figure leans mostly on your height and weight. For your real shape, scan in underwear or snug clothes.');
   else if (shorts) warnings.push('Loose shorts hide your hips and thighs, so those two lean on your height and weight.');
   // Arm: across the upper arm. A bent arm bulges, so a hanging one wins.
-  const girths = {}, sigmas = {}, armW = [0, 1].map((k) => {
+  const girths = {}, sigmas = {}, overs = {}, armW = [0, 1].map((k) => {
     const s = F[11 + k], e = F[13 + k], h = F[15 + k], l = dist(s, e), bend = ((s.x - e.x) * (h.x - e.x) + (s.y - e.y) * (h.y - e.y)) / (l * dist(h, e) || 1); if (l < H * 0.1) return null;
     const nx = -(e.y - s.y) / l, ny = (e.x - s.x) / l, at = [0.6, 0.66, 0.72, 0.78, 0.84].map((f) => { const p = lerp(s, e, f), a = reach(front, p, nx, ny, H * 0.12), b = reach(front, p, -nx, -ny, H * 0.12), m = Math.min(a, b); return a + b > 2.3 * m ? 2.05 * m : a + b; }).filter((x) => x > 0);
     return at.length ? { w: at.sort((x, y) => x - y)[1] * cf.cm((s.y + e.y) / 2), straight: bend < -0.5 } : null;
   }).filter(Boolean), hang = armW.filter((a) => a.straight), use = hang.length ? hang : armW;
-  if (use.length) { girths.arm = Math.PI * (use.reduce((s, a) => s + a.w, 0) / use.length) / (bias.arm || 1); sigmas.arm = skin && [0, 1].some((k) => !skin.bare(lerp(F[11 + k], F[13 + k], 0.6))) ? 0.3 : 0.07; }
+  if (use.length) { girths.arm = Math.PI * (use.reduce((s, a) => s + a.w, 0) / use.length) / (bias.arm || 1); const sleeve = skin && [0, 1].some((k) => !skin.bare(lerp(F[11 + k], F[13 + k], 0.6))); sigmas.arm = sleeve ? 0.15 : 0.07; if (sleeve) overs.arm = LIMIT; }
   // Neck: the narrowest place under the jaw. A beard or raised shoulders only make it look wider, so it counts for little.
   let nw = 1e9; const ear = mid(F[7], F[8]); for (let f = 0.42; f < 0.85; f += 0.03) { const p = lerp(ear, shF, f), w = (reach(front, p, 1, 0) + reach(front, p, -1, 0)) * cf.cm(p.y); if (w > 4) nw = Math.min(nw, w); }
   if (nw < 19 && !(front0.hairLength > 0)) { girths.neck = Math.PI * nw * 1.03 / (bias.neck || 1); sigmas.neck = 0.09; }
   girths.shoulders = (dist(F[11], F[12]) * cf.cm(shF.y)) / (bias.shoulders || 1); sigmas.shoulders = 0.07;
   for (const k of Object.keys(girths)) if (!(girths[k] > 10 && girths[k] < 90)) delete girths[k];
-  return { outline: outline.filter((o) => o.w > 4 || o.d > 4), girths, sigmas, warnings, yaw, shorts, dressed: !!top, cams: [cf, cs] };
+  return { outline: outline.filter((o) => o.w > 4 || o.d > 4), girths, sigmas, overs, warnings, yaw, shorts, dressed: !!top, cams: [cf, cs] };
 }
 const back = (v, p) => { const { c, s, ox, oy } = v.rot, dx = p.x - ox, dy = p.y - oy; return { x: ox + dx * c + dy * s, y: oy - dx * s + dy * c }; };
 
 // Photos in, body shape and girths out.
 export function measureScan(model, front, side, person) {
-  const r = readOutline(front, side, person.height), fit = model.fit({ ...person, ...r }), { misfit, ...shape } = fit, cm = model.measure(model.shape(shape), person.sex, person.height);
-  const typical = model.typical(person).m, off = misfit[0][0] * 0.03;
+  const r = readOutline(front, side, person.height), typical = model.typical(person).m, hidden = {};
+  // Under clothes nothing shows a fuller torso than usual for this height and weight, so don't guess one. The scales may also have weighed the clothes.
+  if (r.dressed) { hidden.massSigma = 0.05; hidden.girths = { ...r.girths }; hidden.sigmas = { ...r.sigmas }; hidden.overs = { ...r.overs, shoulders: 0.2 }; for (const k of ['chest', 'waist', 'hips']) { hidden.girths[k] = typical[k]; hidden.sigmas[k] = 0.02; hidden.overs[k] = LIMIT; } }
+  const fit = model.fit({ ...person, ...r, ...hidden }), { misfit, ...shape } = fit, cm = model.measure(model.shape(shape), person.sex, person.height);
+  const off = misfit[0][0] * (hidden.massSigma || 0.03);
   if (Math.abs(off) > 0.09) r.warnings.push('The photos and your weight don\u2019t quite agree. Check your height and weight, or correct any size below.');
   return { cm, shape, typical, ...r };
 }

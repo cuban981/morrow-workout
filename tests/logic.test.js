@@ -22,6 +22,13 @@ test('figure matches the measurements it is given', () => {
   for (const p of [man, woman]) { const got = model.measure(model.shape(model.fit({ ...p, girths: p.m })), p.sex, p.height); for (const k in p.m) assert.ok(Math.abs(got[k] - p.m[k]) < p.m[k] * 0.035, `${p.sex} ${k}: ${got[k]} vs ${p.m[k]}`); }
 });
 test('typical body weighs what the person weighs', () => { for (const w of [60, 80, 105]) { const t = model.typical({ sex: 'male', height: 178, weight: w }); assert.ok(Math.abs(model.mass(model.shape(t), 178) - w) < 3, `${w}`); } });
+test('a typical woman has the sizes of real women of her height and weight', () => { // ANSUR II averages: height, weight, chest, hips, calf
+  for (const [h, w, chest, hips, calf] of [[160, 55, 86, 93.5, 34.5], [165, 65, 92, 100, 36.6], [168, 80, 101.7, 109.6, 39.7]]) {
+    const { m, ...p } = model.typical({ sex: 'female', height: h, weight: w });
+    assert.ok(Math.abs(model.mass(model.shape(p), h, 'female') - w) < 2, `mass ${w}`);
+    for (const [k, real] of Object.entries({ chest, hips, calf })) assert.ok(Math.abs(m[k] / real - 1) < 0.05, `${k} ${m[k]} at ${h}/${w}`);
+  }
+});
 test('projection moves the right way and stays realistic', () => {
   for (const p of [man, woman]) for (const goal of Object.keys(GOALS)) for (const weeks of [8, 24]) {
     const pl = { goal, days: 4, weeks, equip: 'gym', focus: [] }, r = project(p, pl, weeklySets(buildPlan(pl)));
@@ -138,6 +145,13 @@ test('a dressed person is not read as their clothes', () => {
   put(2, 104, 40); put(5, 96, 40); put(0, 100, 46); put(7, 112, 42); put(8, 88, 42); put(9, 103, 52); put(10, 97, 52); put(11, 130, 75); put(12, 70, 75); put(23, 115, 155); put(24, 85, 155); put(25, 115, 220); put(26, 85, 220); put(27, 115, 280); put(28, 85, 280);
   const fill = (x0, y0, x1, y1, c) => { for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) d.set([...c, 255], (y * W + x) * 4); }, skin = [150, 100, 76], r = { lm, w: W, h: H, mask: new Float32Array(W * H).fill(1) };
   fill(80, 25, 120, 62, skin); assert.equal(look(d, W, H, r).dressed, true); fill(60, 62, 140, 160, skin); assert.equal(look(d, W, H, r).dressed, false);
+});
+
+test('loose clothes never make the body fuller', () => {
+  const who = { sex: 'female', height: 165, weight: 62 }, base = model.typical(who), P = model.shape(base), [lo, hi] = model.extent(P), cm = 165 / (hi - lo);
+  const outline = [0.3, 0.45, 0.6, 0.75, 0.9].map((f) => { const c = model.cut(P, model.levelY(P, 'torso', f)); return { seg: 'torso', f, w: c[0] * cm + 8, d: c[1] * cm + 8, over: 0.002, overD: 0.002 }; });
+  const got = model.measure(model.shape(model.fit({ ...who, outline })), 'female', 165);
+  for (const k of ['chest', 'waist', 'hips']) assert.ok(got[k] / base.m[k] < 1.02, `${k} ${got[k]} from ${base.m[k]}`);
 });
 
 // Hair and facial hair naming, on made-up readings
